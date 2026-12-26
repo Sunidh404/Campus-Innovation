@@ -1,12 +1,107 @@
 // Vercel Serverless Function (Web Request/Response Handler)
 // Multimodal Gemini Flash AI Triage + Vision Evidence Analyzer.
-// Server-side GEMINI_API_KEY only — falls back cleanly to deterministic mode if missing or upstream fails.
+// Server-side GEMINI_API_KEY only — uses x-goog-api-key header, auto-discovers models on 404,
+// and falls back cleanly to deterministic mode if missing or upstream fails.
 
 const DEFAULT_MODEL = 'gemini-2.5-flash';
 
+function normalizeModelId(modelName = '') {
+  return String(modelName).trim().replace(/^models\//i, '');
+}
+
+function sanitizeSecret(text = '', apiKey = '') {
+  let out = String(text || '');
+  if (apiKey) {
+    out = out.split(apiKey).join('[REDACTED_KEY]');
+  }
+  out = out.replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED_KEY]');
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+async function readUpstreamError(response, apiKey) {
+  let raw = '';
+  try {
+    raw = await response.text();
+    const parsed = JSON.parse(raw);
+    const msg = parsed?.error?.message || raw;
+    return sanitizeSecret(msg, apiKey).slice(0, 220);
+  } catch {
+    return sanitizeSecret(raw || `HTTP ${response.status}`, apiKey).slice(0, 220);
+  }
+}
+
+async function discoverFlashModel(apiKey, excludeModel = '') {
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+      method: 'GET',
+      headers: { 'x-goog-api-key': apiKey },
+    });
+    if (!res.ok) return null;
+
+    const data = await res.json();
+    const models = Array.isArray(data?.models) ? data.models : [];
+    const excludedPattern = /(embedding|tts|image-generation|imagen|veo|live|audio|robotics|aqa|bisect)/i;
+
+    const candidates = models
+      .filter((m) => {
+        const methods = Array.isArray(m.supportedGenerationMethods)
+          ? m.supportedGenerationMethods
+          : [];
+        if (!methods.includes('generateContent')) return false;
+        const id = normalizeModelId(m.name);
+        if (!id || id === excludeModel) return false;
+        if (!id.toLowerCase().includes('gemini')) return false;
+        if (excludedPattern.test(id)) return false;
+        return true;
+      })
+      .map((m) => normalizeModelId(m.name));
+
+    if (candidates.length === 0) return null;
+
+    // Rank multimodal Flash models highest, preferring stable 2.5 / 2.0 / 1.5 releases
+    candidates.sort((a, b) => {
+      const score = (id) => {
+        const lower = id.toLowerCase();
+        let s = 0;
+        if (lower.includes('flash')) s += 100;
+        if (lower.includes('2.5')) s += 40;
+        else if (lower.includes('2.0')) s += 30;
+        else if (lower.includes('1.5')) s += 20;
+        if (lower.includes('lite')) s -= 5;
+        if (lower.includes('exp') || lower.includes('preview')) s -= 10;
+        return s;
+      };
+      return score(b) - score(a);
+    });
+
+    return candidates[0];
+  } catch (err) {
+    console.error('Model discovery error:', sanitizeSecret(err?.message || '', apiKey));
+    return null;
+  }
+}
+
+async function callGenerateContent(modelId, apiKey, requestBody) {
+  const cleanId = normalizeModelId(modelId);
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    cleanId
+  )}:generateContent`;
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
+    body: JSON.stringify(requestBody),
+  });
+
+  return { response, modelId: cleanId };
+}
+
 export async function GET() {
-  const apiKey = process.env.GEMINI_API_KEY;
-  const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const model = normalizeModelId(process.env.GEMINI_MODEL || DEFAULT_MODEL);
   return Response.json({
     ok: true,
     aiConfigured: Boolean(apiKey),
@@ -17,8 +112,8 @@ export async function GET() {
 
 export async function POST(request) {
   const startMs = Date.now();
-  const apiKey = process.env.GEMINI_API_KEY;
-  const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const primaryModel = normalizeModelId(process.env.GEMINI_MODEL || DEFAULT_MODEL);
 
   if (!apiKey) {
     return Response.json(
@@ -36,7 +131,7 @@ export async function POST(request) {
   try {
     payload = await request.json();
   } catch (error) {
-    console.error('Invalid JSON payload in /api/triage:', error);
+    console.error('Invalid JSON payload in /api/triage:', error?.message);
     return Response.json({ ok: false, error: 'Invalid JSON request body' }, { status: 400 });
   }
 
@@ -51,9 +146,10 @@ export async function POST(request) {
     deterministicContext = {},
   } = payload || {};
 
-  const cleanBase64 = typeof imageBase64 === 'string'
-    ? imageBase64.replace(/^data:[^;]+;base64,/, '').trim()
-    : '';
+  const cleanBase64 =
+    typeof imageBase64 === 'string'
+      ? imageBase64.replace(/^data:[^;]+;base64,/, '').trim()
+      : '';
 
   if (!title.trim() && !description.trim() && !cleanBase64) {
     return Response.json(
@@ -112,30 +208,57 @@ export async function POST(request) {
     });
   }
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const requestBody = {
+    contents: [{ role: 'user', parts }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+    },
+  };
+
+  let attemptedModel = primaryModel;
 
   try {
-    const geminiResponse = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-        },
-      }),
-    });
+    let { response: geminiResponse, modelId } = await callGenerateContent(
+      primaryModel,
+      apiKey,
+      requestBody
+    );
+    attemptedModel = modelId;
+
+    if (geminiResponse.status === 404) {
+      const firstErr = await readUpstreamError(geminiResponse, apiKey);
+      console.error(`Gemini 404 on model "${modelId}": ${firstErr}`);
+
+      const discoveredModel = await discoverFlashModel(apiKey, modelId);
+      if (discoveredModel) {
+        attemptedModel = discoveredModel;
+        const retry = await callGenerateContent(discoveredModel, apiKey, requestBody);
+        geminiResponse = retry.response;
+        modelId = retry.modelId;
+      } else {
+        return Response.json(
+          {
+            ok: false,
+            mode: 'deterministic',
+            fallbackReason: `HTTP 404 on "${modelId}" (no fallback generateContent model discovered): ${firstErr}`,
+            triageMs: Date.now() - startMs,
+          },
+          { status: 200 }
+        );
+      }
+    }
 
     if (!geminiResponse.ok) {
-      const errText = await geminiResponse.text();
-      console.error('Gemini API non-OK response:', geminiResponse.status, errText);
+      const errMessage = await readUpstreamError(geminiResponse, apiKey);
+      console.error(
+        `Gemini API HTTP ${geminiResponse.status} on model "${attemptedModel}":`,
+        errMessage
+      );
       return Response.json(
         {
           ok: false,
           mode: 'deterministic',
-          fallbackReason: `Gemini API returned HTTP ${geminiResponse.status}`,
+          fallbackReason: `HTTP ${geminiResponse.status} on "${attemptedModel}": ${errMessage}`,
           triageMs: Date.now() - startMs,
         },
         { status: 200 }
@@ -151,7 +274,14 @@ export async function POST(request) {
       .trim();
 
     const parsed = JSON.parse(cleaned);
-    const validCategories = ['Safety', 'Exam & Academics', 'Mess', 'Labs & Infra', 'Wi-Fi & IT', 'Hostel'];
+    const validCategories = [
+      'Safety',
+      'Exam & Academics',
+      'Mess',
+      'Labs & Infra',
+      'Wi-Fi & IT',
+      'Hostel',
+    ];
     const validPriorities = ['P1', 'P2', 'P3'];
 
     const safeCategory = validCategories.includes(parsed.category)
@@ -174,7 +304,8 @@ export async function POST(request) {
     return Response.json({
       ok: true,
       mode: 'gemini',
-      model,
+      model: attemptedModel,
+      modelUsed: attemptedModel,
       triageMs,
       title: typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title.trim() : title,
       category: safeCategory,
@@ -205,19 +336,19 @@ export async function POST(request) {
           : description || title,
       requestedAction:
         typeof parsed.requestedAction === 'string' ? parsed.requestedAction.trim() : '',
-      sentiment:
-        typeof parsed.sentiment === 'string' ? parsed.sentiment.trim() : 'Concerned',
+      sentiment: typeof parsed.sentiment === 'string' ? parsed.sentiment.trim() : 'Concerned',
       urgencySignals: Array.isArray(parsed.urgencySignals)
         ? parsed.urgencySignals.filter((s) => typeof s === 'string').slice(0, 4)
         : [],
     });
   } catch (error) {
-    console.error('Gemini multimodal triage error:', error);
+    const safeMsg = sanitizeSecret(error?.message || 'Unexpected error', apiKey).slice(0, 180);
+    console.error(`Gemini multimodal triage error on "${attemptedModel}":`, safeMsg);
     return Response.json(
       {
         ok: false,
         mode: 'deterministic',
-        fallbackReason: 'Gemini multimodal call failed or timed out; deterministic rules applied',
+        fallbackReason: `Error on "${attemptedModel}": ${safeMsg}`,
         triageMs: Date.now() - startMs,
       },
       { status: 200 }

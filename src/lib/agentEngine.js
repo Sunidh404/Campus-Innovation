@@ -894,6 +894,7 @@ export async function runHybridTriage(
       ...baseResult,
       engineMode: 'Hybrid: Gemini + Rules',
       mode: 'gemini',
+      modelUsed: data.modelUsed || data.model || 'gemini-2.5-flash',
       triageMs: data.triageMs || Date.now() - startMs,
       confidence: data.confidence || 92,
       hazardDetected: Boolean(data.hazardDetected),
@@ -915,7 +916,7 @@ export async function runHybridTriage(
         department: finalDepartment,
         reasoningTrace: [
           ...baseResult.decision.reasoningTrace,
-          `Gemini Multimodal (${data.model || 'gemini-2.5-flash'}): ${data.aiReasoning || 'Verified category, priority & visual evidence.'}`,
+          `Gemini Multimodal (${data.modelUsed || data.model || 'gemini-2.5-flash'}): ${data.aiReasoning || 'Verified category, priority & visual evidence.'}`,
         ],
       },
       document: enhancedDocument,

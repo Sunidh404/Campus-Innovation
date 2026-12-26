@@ -16,7 +16,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { createSeedState, getLevelInfo } from './data/seedData.js';
+import { DEFAULT_INSTITUTION_NAME, createSeedState, getLevelInfo } from './data/seedData.js';
 import { checkAiEngineStatus, simulateSlaAdvance } from './lib/agentEngine.js';
 import OverviewDashboard from './components/OverviewDashboard.jsx';
 import SubmitIssueView from './components/SubmitIssueView.jsx';
@@ -35,6 +35,18 @@ function loadInitialState() {
     const parsed = JSON.parse(raw);
     if (!parsed || !Array.isArray(parsed.issues) || !Array.isArray(parsed.rules)) {
       return createSeedState();
+    }
+    // Migrate legacy default campus header cleanly while preserving user-edited institution names
+    const legacyDefaults = [
+      '',
+      'National Institute of Technology — Innovation Campus',
+      'CampusPilot University',
+    ];
+    if (!parsed.institutionName || legacyDefaults.includes(parsed.institutionName)) {
+      return {
+        ...parsed,
+        institutionName: DEFAULT_INSTITUTION_NAME,
+      };
     }
     return parsed;
   } catch {
