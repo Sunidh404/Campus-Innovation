@@ -36,19 +36,34 @@ function loadInitialState() {
     if (!parsed || !Array.isArray(parsed.issues) || !Array.isArray(parsed.rules)) {
       return createSeedState();
     }
+    const freshSeed = createSeedState();
+    let nextState = parsed;
+
     // Migrate legacy default campus header cleanly while preserving user-edited institution names
     const legacyDefaults = [
       '',
       'National Institute of Technology — Innovation Campus',
       'CampusPilot University',
     ];
-    if (!parsed.institutionName || legacyDefaults.includes(parsed.institutionName)) {
-      return {
-        ...parsed,
+    if (!nextState.institutionName || legacyDefaults.includes(nextState.institutionName)) {
+      nextState = {
+        ...nextState,
         institutionName: DEFAULT_INSTITUTION_NAME,
       };
     }
-    return parsed;
+
+    // One-time non-destructive backfill of CP-2026-109..114 for existing browser sessions
+    if ((nextState.seedRevision || 1) < 2) {
+      const existingIds = new Set(nextState.issues.map((i) => i.id));
+      const newSeedIssues = freshSeed.issues.filter((i) => !existingIds.has(i.id));
+      nextState = {
+        ...nextState,
+        seedRevision: 2,
+        issues: [...nextState.issues, ...newSeedIssues],
+      };
+    }
+
+    return nextState;
   } catch {
     return createSeedState();
   }

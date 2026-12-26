@@ -1,10 +1,38 @@
-import React, { useState } from 'react';
-import { Check, Copy, Download, FileText, Printer, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, Copy, Download, FileText, Mail, Printer, X } from 'lucide-react';
+import { buildIssueMailtoHref, getAuthorityEmail, getSlaRemainingInfo } from '../lib/agentEngine.js';
 
 export function DocumentActions({ doc, institutionName, onUpdateInstitution }) {
   const [copied, setCopied] = useState(false);
+  const [recipientEmail, setRecipientEmail] = useState(() =>
+    getAuthorityEmail(doc?.toAuthority, doc?.category)
+  );
+
+  useEffect(() => {
+    setRecipientEmail(getAuthorityEmail(doc?.toAuthority, doc?.category));
+  }, [doc?.id, doc?.toAuthority, doc?.category]);
 
   if (!doc) return null;
+
+  const isIssueMemo = doc.docType !== 'REQUISITION_SLIP';
+  const slaLabel = doc.slaDeadline
+    ? getSlaRemainingInfo(doc.slaDeadline, doc.docType === 'ESCALATION_MEMO' ? 'Escalated' : 'Open').label
+    : 'Active';
+  const mailtoHref = isIssueMemo
+    ? buildIssueMailtoHref({
+        toEmail: recipientEmail,
+        id: doc.ticketId || doc.id,
+        title: doc.subject || doc.title,
+        priority: doc.priority || 'P2',
+        location: doc.location || 'Campus',
+        category: doc.category || 'Campus Operations',
+        status: doc.docType === 'ESCALATION_MEMO' ? 'Escalated' : 'Open',
+        slaLabel,
+        assignedRole: doc.toAuthority || 'Campus Operations',
+        ruleId: doc.ruleMatched || 'RULE-AUTO',
+        description: doc.summary || doc.bodyText,
+      })
+    : null;
 
   const renderedText = institutionName && doc.institutionName && doc.institutionName !== institutionName
     ? doc.bodyText.replace(doc.institutionName.toUpperCase(), institutionName.toUpperCase())
@@ -95,6 +123,30 @@ export function DocumentActions({ doc, institutionName, onUpdateInstitution }) {
           </button>
         </div>
       </div>
+
+      {isIssueMemo && mailtoHref && (
+        <div className="no-print flex flex-col gap-2 rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-1 flex-col gap-1 sm:flex-row sm:items-center">
+            <label className="text-[11px] font-medium text-slate-300 shrink-0">
+              Alert Recipient (Demo / Override):
+            </label>
+            <input
+              type="email"
+              value={recipientEmail}
+              onChange={(e) => setRecipientEmail(e.target.value)}
+              placeholder="authority-demo@example.com"
+              className="w-full sm:max-w-xs rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 focus:border-teal-500 focus:outline-none"
+            />
+          </div>
+          <a
+            href={mailtoHref}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-500/45 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25 shrink-0"
+          >
+            <Mail className="h-3.5 w-3.5" />
+            Email Alert (Draft via Mail App)
+          </a>
+        </div>
+      )}
 
       <div className="print-only-container space-y-4 rounded-xl border border-slate-800 bg-slate-950/90 p-4">
         <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-slate-200">

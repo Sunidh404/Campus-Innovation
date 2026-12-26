@@ -661,10 +661,89 @@ export function generateFormalDocument({
     createdAt: new Date().toISOString(),
     toAuthority,
     subject: `[${priority}] ${title}`,
+    priority,
+    location,
+    category,
+    ruleMatched,
+    slaDeadline,
+    summary,
     photoDataUrl: photoDataUrl || '',
     visibleEvidenceSummary: visibleEvidenceSummary || '',
     bodyText,
   };
+}
+
+export const AUTHORITY_EMAIL_MAP = {
+  'Chief Proctor': 'proctor-demo@example.com',
+  'Dean Student Welfare': 'proctor-demo@example.com',
+  'Campus Director': 'proctor-demo@example.com',
+  'Controller of Examinations': 'examcell-demo@example.com',
+  'Dean Academics': 'examcell-demo@example.com',
+  Registrar: 'examcell-demo@example.com',
+  'Mess Committee Lead': 'mess-demo@example.com',
+  'Chief Warden': 'hostel-demo@example.com',
+  'Lab Superintendent': 'labs-demo@example.com',
+  'HOD Facilities': 'labs-demo@example.com',
+  'Dean Infrastructure': 'labs-demo@example.com',
+  'Network Operations Lead': 'it-demo@example.com',
+  'Chief Information Officer': 'it-demo@example.com',
+  'Dean Administration': 'ops-demo@example.com',
+  'Hostel Warden': 'hostel-demo@example.com',
+  'Estate Officer': 'hostel-demo@example.com',
+  'Campus Operations Coordinator': 'ops-demo@example.com',
+};
+
+const CATEGORY_EMAIL_MAP = {
+  Safety: 'proctor-demo@example.com',
+  'Exam & Academics': 'examcell-demo@example.com',
+  Mess: 'mess-demo@example.com',
+  'Labs & Infra': 'labs-demo@example.com',
+  'Wi-Fi & IT': 'it-demo@example.com',
+  Hostel: 'hostel-demo@example.com',
+};
+
+export function getAuthorityEmail(assignedRole = '', category = '') {
+  return (
+    AUTHORITY_EMAIL_MAP[assignedRole] ||
+    CATEGORY_EMAIL_MAP[category] ||
+    'ops-demo@example.com'
+  );
+}
+
+export function buildIssueMailtoHref({
+  toEmail = 'ops-demo@example.com',
+  id = 'CP-2026-000',
+  title = 'Campus Issue Alert',
+  priority = 'P2',
+  location = 'Campus',
+  category = 'General',
+  status = 'Open',
+  slaLabel = 'Active',
+  assignedRole = 'Campus Operations',
+  ruleId = 'RULE-AUTO',
+  description = '',
+}) {
+  const subject = `[${priority}] ${id} - ${title}`;
+  const body = [
+    `Campus Innovation Automated Alert`,
+    `----------------------------------------`,
+    `Ticket ID      : ${id}`,
+    `Priority       : ${priority}`,
+    `Location       : ${location}`,
+    `Category       : ${category}`,
+    `Status         : ${status}`,
+    `SLA Status     : ${slaLabel}`,
+    `Assigned Owner : ${assignedRole}`,
+    `Rule ID        : ${ruleId}`,
+    ``,
+    `Description:`,
+    `${description}`,
+  ].join('\n');
+
+  const safeRecipient = (toEmail || 'ops-demo@example.com').trim();
+  return `mailto:${encodeURIComponent(safeRecipient)}?subject=${encodeURIComponent(
+    subject
+  )}&body=${encodeURIComponent(body)}`;
 }
 
 export function runDeterministicPipeline(input, existingIssues = [], rules = DEFAULT_RULES, institutionName = 'MMMUT Gorakhpur — Campus Innovation') {

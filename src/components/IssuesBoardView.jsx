@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Camera,
   CheckCircle2,
   Clock,
   FileText,
   Filter,
+  Mail,
   Search,
   ShieldAlert,
   Sparkles,
@@ -12,7 +13,15 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { CATEGORIES, PRIORITIES, STATUSES, generateFormalDocument, getSlaRemainingInfo } from '../lib/agentEngine.js';
+import {
+  CATEGORIES,
+  PRIORITIES,
+  STATUSES,
+  buildIssueMailtoHref,
+  generateFormalDocument,
+  getAuthorityEmail,
+  getSlaRemainingInfo,
+} from '../lib/agentEngine.js';
 import {
   CategoryBadge,
   DemoBadge,
@@ -52,6 +61,14 @@ export default function IssuesBoardView({
     () => state.issues.find((i) => i.id === selectedIssueId) || null,
     [state.issues, selectedIssueId]
   );
+
+  const [emailOverride, setEmailOverride] = useState('');
+
+  useEffect(() => {
+    if (selectedIssue) {
+      setEmailOverride(getAuthorityEmail(selectedIssue.assignedRole, selectedIssue.category));
+    }
+  }, [selectedIssue?.id, selectedIssue?.assignedRole, selectedIssue?.category]);
 
   const handleGenerateDocForIssue = (issue) => {
     const docType = issue.status === 'Escalated' ? 'ESCALATION_MEMO' : 'COMPLAINT_LETTER';
@@ -240,6 +257,27 @@ export default function IssuesBoardView({
                     <ThumbsUp className="h-3 w-3" />
                     {issue.upvotes}
                   </button>
+                  <a
+                    href={buildIssueMailtoHref({
+                      toEmail: getAuthorityEmail(issue.assignedRole, issue.category),
+                      id: issue.id,
+                      title: issue.title,
+                      priority: issue.priority,
+                      location: issue.location,
+                      category: issue.category,
+                      status: issue.status,
+                      slaLabel: sla.label,
+                      assignedRole: issue.assignedRole,
+                      ruleId: issue.ruleMatched?.id || 'RULE-AUTO',
+                      description: issue.description,
+                    })}
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/20"
+                    title={`Draft email alert to ${getAuthorityEmail(issue.assignedRole, issue.category)}`}
+                  >
+                    <Mail className="h-3 w-3" />
+                    Email Alert (Draft via Mail App)
+                  </a>
                   {issue.ruleMatched?.id && (
                     <span className="font-mono text-[11px] text-slate-500">
                       {issue.ruleMatched.id}
@@ -407,6 +445,41 @@ export default function IssuesBoardView({
                   <FileText className="h-3.5 w-3.5 text-teal-400" />
                   Generate Formal Document
                 </button>
+              </div>
+
+              {/* Lightweight Email Alert (Draft via Mail App) */}
+              <div className="flex flex-col gap-2 rounded-xl border border-sky-500/30 bg-sky-500/5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-1 flex-col gap-1">
+                  <label className="text-[11px] font-semibold text-slate-300">
+                    Authority Recipient Email (Demo Placeholder / Editable Override)
+                  </label>
+                  <input
+                    type="email"
+                    value={emailOverride}
+                    onChange={(e) => setEmailOverride(e.target.value)}
+                    placeholder="authority-demo@example.com"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 focus:border-teal-500 focus:outline-none"
+                  />
+                </div>
+                <a
+                  href={buildIssueMailtoHref({
+                    toEmail: emailOverride,
+                    id: selectedIssue.id,
+                    title: selectedIssue.title,
+                    priority: selectedIssue.priority,
+                    location: selectedIssue.location,
+                    category: selectedIssue.category,
+                    status: selectedIssue.status,
+                    slaLabel: getSlaRemainingInfo(selectedIssue.slaDeadline, selectedIssue.status).label,
+                    assignedRole: selectedIssue.assignedRole,
+                    ruleId: selectedIssue.ruleMatched?.id || 'RULE-AUTO',
+                    description: selectedIssue.description,
+                  })}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-500/45 bg-sky-500/15 px-3.5 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25 shrink-0"
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  Email Alert (Draft via Mail App)
+                </a>
               </div>
 
               {/* Agent Reasoning Trace */}
