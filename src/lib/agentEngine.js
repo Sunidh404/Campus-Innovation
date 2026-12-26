@@ -1,0 +1,926 @@
+// Deterministic + Hybrid Agentic Triage Engine for Campus Innovation
+// Implements the 5-step Explainable Pipeline with zero external runtime failures.
+
+export const CATEGORIES = [
+  'Safety',
+  'Exam & Academics',
+  'Mess',
+  'Labs & Infra',
+  'Wi-Fi & IT',
+  'Hostel',
+];
+
+export const PRIORITIES = ['P1', 'P2', 'P3', 'P4'];
+
+export const STATUSES = ['Open', 'In Progress', 'Escalated', 'Resolved', 'Verified'];
+
+export const DEFAULT_RULES = [
+  {
+    id: 'RULE-001',
+    name: 'Life Safety, Electrical & Fire Hazard',
+    enabled: true,
+    category: 'Safety',
+    keywords: [
+      'spark',
+      'sparking',
+      'fire',
+      'smoke',
+      'shock',
+      'short circuit',
+      'live wire',
+      'gas leak',
+      'medical',
+      'fainted',
+      'injured',
+      'harassment',
+      'assault',
+      'broken railing',
+      'burning',
+      'emergency',
+      'exposed wire',
+    ],
+    conditionLabel: 'IF safety/electrical/fire/medical hazard signals detected',
+    priority: 'P1',
+    slaHours: 2,
+    department: 'Campus Safety & Electrical Ops',
+    assignedRole: 'Chief Proctor',
+    escalationChain: ['Chief Proctor', 'Dean Student Welfare', 'Campus Director'],
+  },
+  {
+    id: 'RULE-002',
+    name: 'Exam Clash & Hall Ticket Criticality',
+    enabled: true,
+    category: 'Exam & Academics',
+    keywords: [
+      'exam',
+      'timetable',
+      'hall ticket',
+      'admit card',
+      'clash',
+      'marksheet',
+      'grade',
+      'invigilator',
+      'seating',
+      'evaluation',
+      'backlog',
+      'question paper',
+      'submission',
+    ],
+    conditionLabel: 'IF exam timetable clash, admit card, or grading blocker detected',
+    priority: 'P1',
+    slaHours: 6,
+    department: 'Examination Cell',
+    assignedRole: 'Controller of Examinations',
+    escalationChain: ['Controller of Examinations', 'Dean Academics', 'Registrar'],
+  },
+  {
+    id: 'RULE-003',
+    name: 'Mess Hygiene & Potable Water Safety',
+    enabled: true,
+    category: 'Mess',
+    keywords: [
+      'mess',
+      'food',
+      'water',
+      'contaminated',
+      'insect',
+      'stale',
+      'hygiene',
+      'poisoning',
+      'stomach',
+      'drinking water',
+      'water cooler',
+      'canteen',
+      'spoilt',
+      'roti',
+      'dal',
+      'dining',
+    ],
+    conditionLabel: 'IF mess sanitation, spoiled food, or drinking water issue detected',
+    priority: 'P2',
+    slaHours: 12,
+    department: 'Mess & Catering Governance',
+    assignedRole: 'Mess Committee Lead',
+    escalationChain: ['Mess Committee Lead', 'Chief Warden', 'Dean Student Welfare'],
+  },
+  {
+    id: 'RULE-004',
+    name: 'Academic Labs & Classroom Infrastructure',
+    enabled: true,
+    category: 'Labs & Infra',
+    keywords: [
+      'lab',
+      'projector',
+      'oscilloscope',
+      'workstation',
+      'server',
+      'ac',
+      'air conditioner',
+      'equipment',
+      'printer',
+      'bench',
+      'calibration',
+      'microscope',
+      'seminar hall',
+      'auditorium',
+      'hardware',
+    ],
+    conditionLabel: 'IF lab equipment fault, AC, or instructional hardware failure',
+    priority: 'P2',
+    slaHours: 16,
+    department: 'Academic Infrastructure',
+    assignedRole: 'Lab Superintendent',
+    escalationChain: ['Lab Superintendent', 'HOD Facilities', 'Dean Infrastructure'],
+  },
+  {
+    id: 'RULE-005',
+    name: 'Campus Wi-Fi, LAN & LMS Outages',
+    enabled: true,
+    category: 'Wi-Fi & IT',
+    keywords: [
+      'wifi',
+      'wi-fi',
+      'internet',
+      'lan',
+      'router',
+      'ethernet',
+      'portal',
+      'lms',
+      'dns',
+      'network',
+      'packet loss',
+      'outage',
+      'slow',
+      'disconnecting',
+      'bandwidth',
+      'access point',
+    ],
+    conditionLabel: 'IF Wi-Fi outage, router failure, or campus IT portal issue',
+    priority: 'P3',
+    slaHours: 24,
+    department: 'Campus Network & IT',
+    assignedRole: 'Network Operations Lead',
+    escalationChain: ['Network Operations Lead', 'Chief Information Officer', 'Dean Administration'],
+  },
+  {
+    id: 'RULE-006',
+    name: 'Hostel Facility & Plumbing Maintenance',
+    enabled: true,
+    category: 'Hostel',
+    keywords: [
+      'hostel',
+      'plumbing',
+      'tap',
+      'leak',
+      'door',
+      'lock',
+      'fan',
+      'light',
+      'washroom',
+      'bathroom',
+      'corridor',
+      'mattress',
+      'room',
+      'seepage',
+      'drain',
+      'cleaning',
+      'geyser',
+    ],
+    conditionLabel: 'IF hostel room repair, plumbing, or corridor maintenance',
+    priority: 'P3',
+    slaHours: 24,
+    department: 'Hostel Maintenance Wing',
+    assignedRole: 'Hostel Warden',
+    escalationChain: ['Hostel Warden', 'Chief Warden', 'Estate Officer'],
+  },
+  {
+    id: 'RULE-007',
+    name: 'Routine Requests & Civic Suggestions',
+    enabled: true,
+    category: 'Hostel',
+    keywords: [],
+    conditionLabel: 'ELSE default routine triage when no urgent operational rule fires',
+    priority: 'P4',
+    slaHours: 48,
+    department: 'Student Affairs Desk',
+    assignedRole: 'Campus Operations Coordinator',
+    escalationChain: ['Campus Operations Coordinator', 'Dean Student Welfare'],
+  },
+];
+
+const STOPWORDS = new Set([
+  'the',
+  'a',
+  'an',
+  'and',
+  'or',
+  'but',
+  'in',
+  'on',
+  'at',
+  'to',
+  'for',
+  'of',
+  'with',
+  'by',
+  'from',
+  'is',
+  'are',
+  'was',
+  'were',
+  'be',
+  'been',
+  'being',
+  'have',
+  'has',
+  'had',
+  'do',
+  'does',
+  'did',
+  'this',
+  'that',
+  'these',
+  'those',
+  'it',
+  'its',
+  'my',
+  'our',
+  'we',
+  'they',
+  'there',
+  'here',
+  'very',
+  'please',
+  'help',
+  'issue',
+  'problem',
+  'since',
+  'near',
+  'floor',
+  'block',
+]);
+
+const URGENCY_SIGNALS = [
+  'urgent',
+  'immediately',
+  'asap',
+  'critical',
+  'dangerous',
+  'hazard',
+  'sparking',
+  'fire',
+  'smoke',
+  'shock',
+  'tomorrow',
+  'today',
+  'blocked',
+  'severe',
+  'unusable',
+  'sick',
+  'contaminated',
+  'outage',
+  'broken',
+  'emergency',
+];
+
+const LOCATION_PATTERNS = [
+  /\bhostel\s*[a-z0-9-]+\b/i,
+  /\bacademic\s*block\s*[a-z0-9-]*\b/i,
+  /\bmain\s*mess\b/i,
+  /\bmess\s*(?:hall\s*)?[a-z0-9-]*\b/i,
+  /\bprogramming\s*lab\s*[0-9]*\b/i,
+  /\belectronics\s*lab\b/i,
+  /\bcentral\s*library\b/i,
+  /\blibrary\b/i,
+  /\bauditorium\b/i,
+  /\bseminar\s*hall\s*[a-z0-9]*\b/i,
+  /\bexam\s*cell\b/i,
+  /\bstudy\s*room\s*[0-9]+\b/i,
+  /\bgate\s*[0-9]+\b/i,
+  /\broom\s*[0-9]+[a-z]?\b/i,
+  /\bwing\s*[a-z0-9]+\b/i,
+];
+
+export function normalizeText(text = '') {
+  return String(text)
+    .toLowerCase()
+    .replace(/wi-fi/g, 'wifi')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function tokenize(text = '') {
+  const norm = normalizeText(text);
+  if (!norm) return [];
+  const tokens = norm.split(' ').filter((t) => t.length > 1 && !STOPWORDS.has(t));
+  return Array.from(new Set(tokens));
+}
+
+export function parseIntake({ title = '', description = '', location = '' }) {
+  const combined = `${title} ${description} ${location}`.trim();
+  const normalized = normalizeText(combined);
+
+  let detectedLocation = location.trim();
+  if (!detectedLocation) {
+    for (const pattern of LOCATION_PATTERNS) {
+      const match = combined.match(pattern);
+      if (match) {
+        detectedLocation = match[0].replace(/\s+/g, ' ').trim();
+        break;
+      }
+    }
+  }
+  if (!detectedLocation) {
+    detectedLocation = 'General Campus';
+  }
+
+  const urgencySignals = URGENCY_SIGNALS.filter((sig) => normalized.includes(sig));
+
+  let sentiment = 'Constructive / Neutral';
+  if (
+    urgencySignals.some((s) =>
+      ['sparking', 'fire', 'smoke', 'shock', 'emergency', 'dangerous', 'sick', 'contaminated'].includes(s)
+    )
+  ) {
+    sentiment = 'Critical / Alarmed';
+  } else if (urgencySignals.length >= 2) {
+    sentiment = 'Frustrated / Urgent';
+  } else if (urgencySignals.length === 1 || normalized.includes('not working') || normalized.includes('down')) {
+    sentiment = 'Concerned';
+  }
+
+  const cleanDesc = description.trim() || title.trim();
+  const summary =
+    cleanDesc.length > 140 ? `${cleanDesc.slice(0, 137).trim()}...` : cleanDesc;
+
+  return {
+    building: detectedLocation,
+    urgencySignals,
+    sentiment,
+    summary,
+    keywords: tokenize(combined).slice(0, 10),
+  };
+}
+
+export function computeJaccardSimilarity(textA, textB) {
+  const setA = new Set(tokenize(textA));
+  const setB = new Set(tokenize(textB));
+  if (setA.size === 0 || setB.size === 0) {
+    return { score: 0, matchedTokens: [] };
+  }
+  const matchedTokens = [];
+  for (const token of setA) {
+    if (setB.has(token)) {
+      matchedTokens.push(token);
+    }
+  }
+  const unionSize = new Set([...setA, ...setB]).size;
+  const score = unionSize === 0 ? 0 : matchedTokens.length / unionSize;
+  return { score, matchedTokens };
+}
+
+export function detectDuplicates({ title = '', description = '', location = '' }, existingIssues = [], threshold = 0.35) {
+  const queryText = `${title} ${description} ${location}`;
+  const openPool = existingIssues.filter(
+    (item) => item.status !== 'Resolved' && item.status !== 'Verified'
+  );
+
+  const candidates = openPool
+    .map((issue) => {
+      const targetText = `${issue.title} ${issue.description} ${issue.location}`;
+      const { score, matchedTokens } = computeJaccardSimilarity(queryText, targetText);
+      // Small deterministic location alignment bonus when sharing exact building + >=2 shared tokens
+      const sameLocation =
+        location.trim() &&
+        issue.location &&
+        normalizeText(issue.location) === normalizeText(location);
+      const adjustedScore = sameLocation && matchedTokens.length >= 2 ? Math.min(1, score + 0.08) : score;
+      return {
+        issue,
+        similarity: Number(adjustedScore.toFixed(2)),
+        rawJaccard: Number(score.toFixed(2)),
+        matchedTokens,
+      };
+    })
+    .filter((c) => c.similarity >= 0.2)
+    .sort((a, b) => b.similarity - a.similarity);
+
+  const bestMatch = candidates.length > 0 && candidates[0].similarity >= threshold ? candidates[0] : null;
+
+  return {
+    isDuplicate: Boolean(bestMatch),
+    threshold,
+    bestMatch,
+    candidates: candidates.slice(0, 3),
+  };
+}
+
+export function evaluateRules({ title = '', description = '', location = '' }, rules = DEFAULT_RULES) {
+  const combined = normalizeText(`${title} ${description} ${location}`);
+  const activeRules = rules.filter((r) => r.enabled);
+
+  const matchedRules = [];
+  for (const rule of activeRules) {
+    if (!rule.keywords || rule.keywords.length === 0) continue;
+    const hits = rule.keywords.filter((kw) => combined.includes(normalizeText(kw)));
+    if (hits.length > 0) {
+      matchedRules.push({ rule, hits });
+    }
+  }
+
+  // Sort matched rules by priority rank (P1 < P2 < P3 < P4) then hit count
+  const priorityWeight = { P1: 1, P2: 2, P3: 3, P4: 4 };
+  matchedRules.sort((a, b) => {
+    const pDiff = priorityWeight[a.rule.priority] - priorityWeight[b.rule.priority];
+    if (pDiff !== 0) return pDiff;
+    return b.hits.length - a.hits.length;
+  });
+
+  const fallbackRule =
+    activeRules.find((r) => r.id === 'RULE-007') ||
+    DEFAULT_RULES[DEFAULT_RULES.length - 1];
+
+  const primaryEntry = matchedRules[0] || { rule: fallbackRule, hits: ['fallback-default'] };
+  const primaryRule = primaryEntry.rule;
+
+  // Dynamic Exam adjustment: non-clash/non-hall-ticket exam questions are P2 12h, clash/admit card is P1 6h
+  let effectivePriority = primaryRule.priority;
+  let effectiveSla = primaryRule.slaHours;
+  if (primaryRule.id === 'RULE-002') {
+    const highUrgencyExam = ['clash', 'hall ticket', 'admit card', 'tomorrow', 'today'].some((k) =>
+      combined.includes(k)
+    );
+    if (!highUrgencyExam && effectivePriority === 'P1') {
+      effectivePriority = 'P2';
+      effectiveSla = Math.max(effectiveSla, 12);
+    }
+  }
+
+  // Urgency amplifier: if critical urgency signals appear on P3, escalate to P2
+  const criticalHits = URGENCY_SIGNALS.filter((sig) => combined.includes(sig));
+  let escalatedBySignal = false;
+  if (criticalHits.length >= 2 && effectivePriority === 'P3') {
+    effectivePriority = 'P2';
+    effectiveSla = Math.min(effectiveSla, 12);
+    escalatedBySignal = true;
+  }
+
+  const now = new Date();
+  const slaDeadline = new Date(now.getTime() + effectiveSla * 60 * 60 * 1000).toISOString();
+
+  const reasoningTrace = [
+    `Parsed tokens & location context -> matched ${primaryEntry.hits.map((h) => `"${h}"`).join(', ')}.`,
+    `Fired ${primaryRule.id} (${primaryRule.name}): ${primaryRule.conditionLabel}.`,
+    escalatedBySignal
+      ? `Urgency amplifier detected (${criticalHits.slice(0, 3).join(', ')}) -> boosted priority to ${effectivePriority} (${effectiveSla}h SLA).`
+      : `Assigned SLA target ${effectiveSla}h with priority ${effectivePriority}.`,
+    `Routed to ${primaryRule.assignedRole} (${primaryRule.department}); escalation chain: ${primaryRule.escalationChain.join(' -> ')}.`,
+  ];
+
+  return {
+    category: primaryRule.category,
+    ruleMatched: {
+      id: primaryRule.id,
+      name: primaryRule.name,
+      condition: primaryRule.conditionLabel,
+      matchedKeywords: primaryEntry.hits,
+    },
+    secondaryRules: matchedRules.slice(1).map((m) => m.rule.id),
+    priority: effectivePriority,
+    slaHours: effectiveSla,
+    slaDeadline,
+    department: primaryRule.department,
+    assignedRole: primaryRule.assignedRole,
+    escalationChain: [...primaryRule.escalationChain],
+    reasoningTrace,
+  };
+}
+
+export function buildDispatchNotifications({ ticketId, title, decision, building, reporterName }) {
+  const now = new Date().toISOString();
+  const nextAuthority = decision.escalationChain[1] || decision.escalationChain[0];
+  return [
+    {
+      id: `NOTIF-${Date.now()}-1`,
+      ticketId,
+      channel: 'Student Confirmation',
+      recipient: reporterName || 'Student Reporter',
+      message: `Ticket ${ticketId} ("${title}") logged under ${decision.category} [${decision.priority}]. Assigned to ${decision.assignedRole}.`,
+      timestamp: now,
+      type: 'confirmation',
+    },
+    {
+      id: `NOTIF-${Date.now()}-2`,
+      ticketId,
+      channel: 'Department Alert',
+      recipient: `${decision.assignedRole} (${decision.department})`,
+      message: `ACTION REQUIRED [${decision.priority}]: ${title} at ${building}. SLA deadline in ${decision.slaHours}h via ${decision.ruleMatched.id}.`,
+      timestamp: now,
+      type: 'dispatch',
+    },
+    {
+      id: `NOTIF-${Date.now()}-3`,
+      ticketId,
+      channel: 'Escalation Watchdog',
+      recipient: `Auto-Escalation -> ${nextAuthority}`,
+      message: `SLA timer armed for ${decision.slaHours}h. Auto-escalation memo queued for ${nextAuthority} if unresolved.`,
+      timestamp: now,
+      type: 'watchdog',
+    },
+  ];
+}
+
+export function generateFormalDocument({
+  docType = 'COMPLAINT_LETTER',
+  institutionName = 'National Institute of Technology — Innovation Campus',
+  ticketId = 'CP-2026-000',
+  title = '',
+  summary = '',
+  location = '',
+  category = '',
+  priority = 'P2',
+  ruleMatched = '',
+  toAuthority = 'Campus Operations',
+  department = 'Operations',
+  escalationChain = [],
+  slaDeadline = new Date().toISOString(),
+  requestedAction = '',
+  reporterName = 'Campus Student Representative',
+  reporterMeta = '',
+  customBodyOverride = '',
+  bookingDetails = null,
+}) {
+  const dateStr = new Date().toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+  const slaStr = new Date(slaDeadline).toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+
+  if (docType === 'REQUISITION_SLIP' && bookingDetails) {
+    const docId = `REQ-${bookingDetails.id || Date.now().toString().slice(-4)}`;
+    const bodyText = [
+      `${institutionName.toUpperCase()}`,
+      `SMART RESOURCE & LAB REQUISITION SLIP`,
+      `====================================================================`,
+      `Document Ref  : ${docId}`,
+      `Generated On  : ${dateStr}`,
+      `Resource Name : ${bookingDetails.resourceName}`,
+      `Location      : ${bookingDetails.location}`,
+      `Booked By     : ${bookingDetails.bookedBy} (${bookingDetails.department || 'Student Team'})`,
+      `Date & Slot   : ${bookingDetails.date} | ${bookingDetails.startTime} - ${bookingDetails.endTime}`,
+      `Purpose       : ${bookingDetails.purpose}`,
+      `Approval Mode : Automated Clash-Free Verification (Campus Innovation Smart Scheduler)`,
+      `--------------------------------------------------------------------`,
+      `CLEARANCE & PROTOCOLS:`,
+      `1. Zero schedule conflicts verified against live campus resource ledger.`,
+      `2. Equipment checklist & power safety check required prior to handover.`,
+      `3. Early release encouraged via Campus Innovation to earn +20 Civic Karma XP.`,
+      ``,
+      `Authorized Digitally By: Lab Superintendent & Campus Innovation Resource Engine`,
+    ].join('\n');
+
+    return {
+      id: docId,
+      docType,
+      title: `Lab Requisition — ${bookingDetails.resourceName}`,
+      ticketId: bookingDetails.id,
+      institutionName,
+      createdAt: new Date().toISOString(),
+      toAuthority: 'Lab Superintendent / Estate Desk',
+      subject: `Resource Clearance: ${bookingDetails.resourceName} (${bookingDetails.startTime}-${bookingDetails.endTime})`,
+      bodyText,
+    };
+  }
+
+  const isEscalation = docType === 'ESCALATION_MEMO';
+  const docId = `${isEscalation ? 'ESC' : 'MEMO'}-${ticketId}-${Date.now().toString().slice(-3)}`;
+  const actionLine =
+    requestedAction ||
+    (isEscalation
+      ? `Immediate supervisory intervention required due to SLA breach. Please deploy emergency resolution team to ${location} and report action within 2 hours.`
+      : `Inspect ${location}, remediate the reported ${category} issue, and update status to Resolved on Campus Innovation prior to the SLA deadline.`);
+
+  const bodyParagraph =
+    customBodyOverride ||
+    (isEscalation
+      ? `This automated Escalation Memo is issued because Ticket ${ticketId} ("${title}") has exceeded its prescribed Service Level Agreement (SLA) threshold. The matter has been escalated to ${toAuthority} in accordance with Campus Innovation Rule ${ruleMatched}.`
+      : `This formal complaint memo is auto-generated by Campus Innovation on behalf of ${reporterName}${reporterMeta ? ` (${reporterMeta})` : ''} regarding "${title}" at ${location}. Based on deterministic rule evaluation (${ruleMatched}), this issue is classified as ${priority} and assigned to ${toAuthority} (${department}).`);
+
+  const bodyText = [
+    `${institutionName.toUpperCase()}`,
+    isEscalation
+      ? `URGENT: AUTOMATED SLA BREACH & ESCALATION MEMORANDUM`
+      : `FORMAL CAMPUS ISSUE COMPLAINT & ACTION MEMORANDUM`,
+    `====================================================================`,
+    `Document ID   : ${docId}`,
+    `Ticket ID     : ${ticketId}`,
+    `Date Issued   : ${dateStr}`,
+    `To Authority  : ${toAuthority} (${department})`,
+    `CC Chain      : ${escalationChain.join(' -> ') || 'Dean Student Welfare'}`,
+    `Category      : ${category} | Priority: ${priority}`,
+    `Location      : ${location}`,
+    `Rule Matched  : ${ruleMatched}`,
+    `SLA Deadline  : ${slaStr}`,
+    `--------------------------------------------------------------------`,
+    `SUBJECT: [${priority}] ${title} — ${location}`,
+    ``,
+    `1. ISSUE SUMMARY:`,
+    `${bodyParagraph}`,
+    ``,
+    `Detailed Intake Summary:`,
+    `${summary}`,
+    ``,
+    `2. REQUESTED ADMINISTRATIVE ACTION:`,
+    `${actionLine}`,
+    ``,
+    `3. VERIFICATION & AUDIT:`,
+    `Upon completion, the student community will verify the fix on Campus Innovation to close the civic audit trail.`,
+    ``,
+    `Issued Automatically By: Campus Innovation Agentic Governance Engine`,
+  ].join('\n');
+
+  return {
+    id: docId,
+    docType,
+    title: `${isEscalation ? 'Escalation Memo' : 'Complaint Letter'} — ${ticketId}`,
+    ticketId,
+    institutionName,
+    createdAt: new Date().toISOString(),
+    toAuthority,
+    subject: `[${priority}] ${title}`,
+    bodyText,
+  };
+}
+
+export function runDeterministicPipeline(input, existingIssues = [], rules = DEFAULT_RULES, institutionName) {
+  const parsed = parseIntake(input);
+  const effectiveLocation = input.location?.trim() || parsed.building;
+  const duplicate = detectDuplicates(
+    { ...input, location: effectiveLocation },
+    existingIssues
+  );
+  const decision = evaluateRules(
+    { ...input, location: effectiveLocation },
+    rules
+  );
+  const draftTicketId = input.ticketId || `CP-2026-${Math.floor(100 + Math.random() * 899)}`;
+
+  const document = generateFormalDocument({
+    docType: 'COMPLAINT_LETTER',
+    institutionName,
+    ticketId: draftTicketId,
+    title: input.title,
+    summary: parsed.summary,
+    location: effectiveLocation,
+    category: decision.category,
+    priority: decision.priority,
+    ruleMatched: `${decision.ruleMatched.id} (${decision.ruleMatched.name})`,
+    toAuthority: decision.assignedRole,
+    department: decision.department,
+    escalationChain: decision.escalationChain,
+    slaDeadline: decision.slaDeadline,
+    reporterName: input.reporterName || 'Student Reporter',
+    reporterMeta: [input.reporterBranch, input.reporterHostel].filter(Boolean).join(', '),
+  });
+
+  const notifications = buildDispatchNotifications({
+    ticketId: draftTicketId,
+    title: input.title,
+    decision,
+    building: effectiveLocation,
+    reporterName: input.reporterName,
+  });
+
+  return {
+    ticketId: draftTicketId,
+    engineMode: 'Deterministic Rule Engine',
+    parsed: { ...parsed, building: effectiveLocation },
+    duplicate,
+    decision,
+    notifications,
+    document,
+  };
+}
+
+export async function runHybridTriage(
+  input,
+  existingIssues = [],
+  rules = DEFAULT_RULES,
+  institutionName = 'National Institute of Technology — Innovation Campus'
+) {
+  // Always compute deterministic pipeline first (fast, offline-safe, zero-failure)
+  const baseResult = runDeterministicPipeline(input, existingIssues, rules, institutionName);
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 6000);
+
+  try {
+    const response = await fetch('/api/triage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        title: input.title,
+        description: input.description,
+        location: baseResult.parsed.building,
+        institutionName,
+        deterministicContext: {
+          category: baseResult.decision.category,
+          priority: baseResult.decision.priority,
+          ruleId: baseResult.decision.ruleMatched.id,
+          assignedRole: baseResult.decision.assignedRole,
+          slaHours: baseResult.decision.slaHours,
+        },
+      }),
+    });
+
+    clearTimeout(timeoutId);
+
+    if (!response.ok) {
+      return baseResult;
+    }
+
+    const data = await response.json();
+    if (!data?.ok || !data?.enhancement) {
+      return baseResult;
+    }
+
+    const enh = data.enhancement;
+    const enhancedSummary = enh.summary || baseResult.parsed.summary;
+    const enhancedSentiment = enh.sentiment || baseResult.parsed.sentiment;
+    const enhancedSignals =
+      Array.isArray(enh.urgencySignals) && enh.urgencySignals.length > 0
+        ? Array.from(new Set([...baseResult.parsed.urgencySignals, ...enh.urgencySignals]))
+        : baseResult.parsed.urgencySignals;
+
+    const enhancedDocument = generateFormalDocument({
+      docType: 'COMPLAINT_LETTER',
+      institutionName,
+      ticketId: baseResult.ticketId,
+      title: input.title,
+      summary: enhancedSummary,
+      location: baseResult.parsed.building,
+      category: baseResult.decision.category,
+      priority: baseResult.decision.priority,
+      ruleMatched: `${baseResult.decision.ruleMatched.id} (${baseResult.decision.ruleMatched.name})`,
+      toAuthority: baseResult.decision.assignedRole,
+      department: baseResult.decision.department,
+      escalationChain: baseResult.decision.escalationChain,
+      slaDeadline: baseResult.decision.slaDeadline,
+      requestedAction: enh.requestedAction || '',
+      customBodyOverride: enh.formalLetterParagraph || '',
+      reporterName: input.reporterName || 'Student Reporter',
+      reporterMeta: [input.reporterBranch, input.reporterHostel].filter(Boolean).join(', '),
+    });
+
+    return {
+      ...baseResult,
+      engineMode: 'Hybrid: Gemini + Rules',
+      parsed: {
+        ...baseResult.parsed,
+        summary: enhancedSummary,
+        sentiment: enhancedSentiment,
+        urgencySignals: enhancedSignals,
+      },
+      decision: {
+        ...baseResult.decision,
+        reasoningTrace: [
+          ...baseResult.decision.reasoningTrace,
+          'Gemini 3.5 Flash-Lite enhanced Step 1 semantic intake summary & Step 5 formal memorandum prose.',
+        ],
+      },
+      document: enhancedDocument,
+    };
+  } catch {
+    clearTimeout(timeoutId);
+    return baseResult;
+  }
+}
+
+export function simulateSlaAdvance(issues, hoursToAdd, institutionName) {
+  const nowMs = Date.now();
+  const newlyEscalated = [];
+  const generatedDocs = [];
+  const generatedNotifications = [];
+  const activityEntries = [];
+
+  const updatedIssues = issues.map((issue) => {
+    if (issue.status === 'Resolved' || issue.status === 'Verified') {
+      return issue;
+    }
+
+    // Shift slaDeadline backward by hoursToAdd to simulate time passing cleanly in UI countdowns
+    const oldDeadlineMs = new Date(issue.slaDeadline).getTime();
+    const newDeadlineMs = oldDeadlineMs - hoursToAdd * 60 * 60 * 1000;
+    const newDeadlineIso = new Date(newDeadlineMs).toISOString();
+
+    const isBreached = newDeadlineMs <= nowMs;
+    if (!isBreached) {
+      return {
+        ...issue,
+        slaDeadline: newDeadlineIso,
+      };
+    }
+
+    const currentLevel = issue.escalationLevel || 0;
+    const chain = issue.escalationChain || [issue.assignedRole, 'Dean Student Welfare'];
+    const nextLevel = Math.min(chain.length - 1, currentLevel + 1);
+    const nextAuthority = chain[nextLevel] || chain[chain.length - 1];
+    const didAdvanceAuthority = nextLevel > currentLevel || issue.status !== 'Escalated';
+
+    if (!didAdvanceAuthority) {
+      return {
+        ...issue,
+        slaDeadline: newDeadlineIso,
+      };
+    }
+
+    const escalationEvent = {
+      timestamp: new Date().toISOString(),
+      from: issue.assignedRole,
+      to: nextAuthority,
+      reason: `SLA breached during +${hoursToAdd}h simulation window`,
+    };
+
+    const memo = generateFormalDocument({
+      docType: 'ESCALATION_MEMO',
+      institutionName,
+      ticketId: issue.id,
+      title: issue.title,
+      summary: issue.summary || issue.description,
+      location: issue.location,
+      category: issue.category,
+      priority: issue.priority,
+      ruleMatched: issue.ruleMatched?.id || 'SLA-WATCHDOG',
+      toAuthority: nextAuthority,
+      department: issue.department,
+      escalationChain: chain,
+      slaDeadline: newDeadlineIso,
+    });
+
+    const notif = {
+      id: `NOTIF-ESC-${issue.id}-${Date.now()}`,
+      ticketId: issue.id,
+      channel: 'Auto-Escalation Alert',
+      recipient: nextAuthority,
+      message: `SLA BREACHED (+${hoursToAdd}h sim): ${issue.id} ("${issue.title}") escalated from ${issue.assignedRole} to ${nextAuthority}. Escalation Memo ${memo.id} generated.`,
+      timestamp: new Date().toISOString(),
+      type: 'escalation',
+    };
+
+    newlyEscalated.push(issue.id);
+    generatedDocs.push(memo);
+    generatedNotifications.push(notif);
+    activityEntries.push({
+      id: `ACT-ESC-${issue.id}-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      type: 'escalation',
+      title: `Auto-Escalated ${issue.id} -> ${nextAuthority}`,
+      detail: `SLA deadline breached (+${hoursToAdd}h simulated). Formal Escalation Memo ${memo.id} issued.`,
+    });
+
+    return {
+      ...issue,
+      status: 'Escalated',
+      assignedRole: nextAuthority,
+      escalationLevel: nextLevel,
+      slaDeadline: newDeadlineIso,
+      escalationHistory: [...(issue.escalationHistory || []), escalationEvent],
+    };
+  });
+
+  return {
+    updatedIssues,
+    newlyEscalated,
+    generatedDocs,
+    generatedNotifications,
+    activityEntries,
+  };
+}
+
+export function getSlaRemainingInfo(slaDeadline, status) {
+  if (status === 'Resolved' || status === 'Verified') {
+    return { label: 'SLA Met', percentRemaining: 100, breached: false, hoursLeft: 0 };
+  }
+  const diffMs = new Date(slaDeadline).getTime() - Date.now();
+  const hoursLeft = diffMs / (1000 * 60 * 60);
+  if (hoursLeft <= 0) {
+    const overdue = Math.abs(hoursLeft);
+    return {
+      label: `Breached (${overdue.toFixed(1)}h ago)`,
+      percentRemaining: 0,
+      breached: true,
+      hoursLeft,
+    };
+  }
+  return {
+    label: `${hoursLeft.toFixed(1)}h left`,
+    percentRemaining: Math.min(100, Math.max(8, Math.round((hoursLeft / 24) * 100))),
+    breached: false,
+    hoursLeft,
+  };
+}

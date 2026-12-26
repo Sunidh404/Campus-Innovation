@@ -1,0 +1,413 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  FileText,
+  Filter,
+  Search,
+  ShieldAlert,
+  Sparkles,
+  ThumbsUp,
+  X,
+} from 'lucide-react';
+import { CATEGORIES, PRIORITIES, STATUSES, generateFormalDocument, getSlaRemainingInfo } from '../lib/agentEngine.js';
+import {
+  CategoryBadge,
+  DemoBadge,
+  EngineModePill,
+  PriorityBadge,
+  StatusBadge,
+} from './StatusBadges.jsx';
+
+export default function IssuesBoardView({
+  state,
+  onUpdateStatus,
+  onVerifyFix,
+  onUpvoteIssue,
+  onOpenDocument,
+}) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [priorityFilter, setPriorityFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [selectedIssueId, setSelectedIssueId] = useState(null);
+
+  const filteredIssues = useMemo(() => {
+    return state.issues.filter((issue) => {
+      if (categoryFilter !== 'All' && issue.category !== categoryFilter) return false;
+      if (priorityFilter !== 'All' && issue.priority !== priorityFilter) return false;
+      if (statusFilter !== 'All' && issue.status !== statusFilter) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const hay = `${issue.id} ${issue.title} ${issue.location} ${issue.department} ${issue.assignedRole}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [state.issues, categoryFilter, priorityFilter, statusFilter, searchQuery]);
+
+  const selectedIssue = useMemo(
+    () => state.issues.find((i) => i.id === selectedIssueId) || null,
+    [state.issues, selectedIssueId]
+  );
+
+  const handleGenerateDocForIssue = (issue) => {
+    const docType = issue.status === 'Escalated' ? 'ESCALATION_MEMO' : 'COMPLAINT_LETTER';
+    const doc = generateFormalDocument({
+      docType,
+      institutionName: state.institutionName,
+      ticketId: issue.id,
+      title: issue.title,
+      summary: issue.summary || issue.description,
+      location: issue.location,
+      category: issue.category,
+      priority: issue.priority,
+      ruleMatched: issue.ruleMatched ? `${issue.ruleMatched.id} (${issue.ruleMatched.name})` : 'RULE-AUTO',
+      toAuthority: issue.assignedRole,
+      department: issue.department,
+      escalationChain: issue.escalationChain || [],
+      slaDeadline: issue.slaDeadline,
+      reporterName: issue.reporterName,
+      reporterMeta: [issue.reporterBranch, issue.reporterHostel].filter(Boolean).join(', '),
+    });
+    onOpenDocument(doc);
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Filters Bar */}
+      <div className="rounded-2xl border border-slate-800 bg-[#0f172a] p-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search ticket ID, issue, location, or authority..."
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pl-9 pr-3 text-xs text-slate-100 placeholder-slate-500 focus:border-teal-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Filter className="h-4 w-4 text-slate-500" />
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:border-teal-500 focus:outline-none"
+            >
+              <option value="All">All Categories</option>
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value)}
+              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:border-teal-500 focus:outline-none"
+            >
+              <option value="All">All Priorities</option>
+              {PRIORITIES.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:border-teal-500 focus:outline-none"
+            >
+              <option value="All">All Statuses</option>
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Issue Cards List */}
+      <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+        {filteredIssues.map((issue) => {
+          const sla = getSlaRemainingInfo(issue.slaDeadline, issue.status);
+          return (
+            <div
+              key={issue.id}
+              onClick={() => setSelectedIssueId(issue.id)}
+              className="group cursor-pointer rounded-2xl border border-slate-800 bg-[#0f172a] p-4 transition hover:border-teal-500/50 hover:bg-slate-900"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs font-bold text-teal-400">{issue.id}</span>
+                  <PriorityBadge priority={issue.priority} />
+                  <CategoryBadge category={issue.category} />
+                  {issue.isDemo && <DemoBadge />}
+                </div>
+                <StatusBadge status={issue.status} />
+              </div>
+
+              <h3 className="mt-2.5 text-sm font-bold text-slate-100 group-hover:text-teal-300 transition">
+                {issue.title}
+              </h3>
+              <p className="mt-1 line-clamp-2 text-xs text-slate-400">{issue.summary || issue.description}</p>
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                <span>
+                  Location: <strong className="text-slate-200">{issue.location}</strong>
+                </span>
+                <span>
+                  Owner: <strong className="text-slate-200">{issue.assignedRole}</strong>
+                </span>
+              </div>
+
+              {/* SLA Progress Bar */}
+              <div className="mt-3">
+                <div className="mb-1 flex items-center justify-between text-[11px]">
+                  <span className="text-slate-400">SLA ({issue.slaHours}h target)</span>
+                  <span
+                    className={`font-mono font-medium ${
+                      sla.breached ? 'text-rose-400' : issue.status === 'Resolved' || issue.status === 'Verified' ? 'text-emerald-400' : 'text-teal-300'
+                    }`}
+                  >
+                    {sla.label}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className={`h-full rounded-full ${
+                      sla.breached
+                        ? 'bg-rose-500 w-full'
+                        : issue.status === 'Resolved' || issue.status === 'Verified'
+                        ? 'bg-emerald-500'
+                        : 'bg-teal-500'
+                    }`}
+                    style={{ width: sla.breached ? '100%' : `${sla.percentRemaining}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-3 flex items-center justify-between border-t border-slate-800/80 pt-2.5">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onUpvoteIssue(issue.id);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-teal-500/50 hover:text-teal-300"
+                  >
+                    <ThumbsUp className="h-3 w-3" />
+                    {issue.upvotes}
+                  </button>
+                  {issue.ruleMatched?.id && (
+                    <span className="font-mono text-[11px] text-slate-500">
+                      {issue.ruleMatched.id}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {issue.status === 'Resolved' && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onVerifyFix(issue.id);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/30"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      Verify Fix (+30 XP)
+                    </button>
+                  )}
+                  <span className="text-[11px] font-medium text-teal-400">Inspect Trace &rarr;</span>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {filteredIssues.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-slate-800 bg-[#0f172a] p-10 text-center text-sm text-slate-400">
+          No issues match your current filters.
+        </div>
+      )}
+
+      {/* Issue Detail Drawer / Modal */}
+      {selectedIssue && (
+        <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/75 backdrop-blur-sm">
+          <div className="h-full w-full max-w-2xl overflow-y-auto border-l border-slate-800 bg-[#0f172a] p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-sm font-bold text-teal-400">
+                    {selectedIssue.id}
+                  </span>
+                  <PriorityBadge priority={selectedIssue.priority} />
+                  <StatusBadge status={selectedIssue.status} />
+                  {selectedIssue.isDemo && <DemoBadge />}
+                </div>
+                <h2 className="mt-2 text-lg font-bold text-slate-100">{selectedIssue.title}</h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  {selectedIssue.location} · Reported by {selectedIssue.reporterName} (
+                  {selectedIssue.reporterBranch})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedIssueId(null)}
+                className="rounded-lg border border-slate-800 bg-slate-900 p-2 text-slate-400 hover:text-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-5 space-y-5">
+              {/* Description & Engine */}
+              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Report Description
+                  </span>
+                  <EngineModePill mode={selectedIssue.engineMode} />
+                </div>
+                <p className="text-sm text-slate-200 leading-relaxed">
+                  {selectedIssue.description}
+                </p>
+              </div>
+
+              {/* Action Controls */}
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
+                <span className="mr-auto text-xs font-semibold text-slate-300">
+                  Workflow Actions:
+                </span>
+                {selectedIssue.status !== 'In Progress' &&
+                  selectedIssue.status !== 'Resolved' &&
+                  selectedIssue.status !== 'Verified' && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateStatus(selectedIssue.id, 'In Progress')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/25"
+                    >
+                      <Clock className="h-3.5 w-3.5" />
+                      Mark In Progress
+                    </button>
+                  )}
+                {selectedIssue.status !== 'Resolved' && selectedIssue.status !== 'Verified' && (
+                  <button
+                    type="button"
+                    onClick={() => onUpdateStatus(selectedIssue.id, 'Resolved')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-teal-500/40 bg-teal-500/15 px-3 py-1.5 text-xs font-semibold text-teal-200 hover:bg-teal-500/25"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Mark Resolved
+                  </button>
+                )}
+                {selectedIssue.status !== 'Verified' && (
+                  <button
+                    type="button"
+                    onClick={() => onVerifyFix(selectedIssue.id)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Verify Fix (+30 XP)
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleGenerateDocForIssue(selectedIssue)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:border-teal-500/50"
+                >
+                  <FileText className="h-3.5 w-3.5 text-teal-400" />
+                  Generate Formal Document
+                </button>
+              </div>
+
+              {/* Agent Reasoning Trace */}
+              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+                <p className="text-xs font-bold uppercase tracking-wider text-teal-400">
+                  Agent Reasoning Trace &amp; Matched IF/THEN Rule
+                </p>
+                {selectedIssue.ruleMatched && (
+                  <div className="mt-2 rounded-lg border border-teal-500/25 bg-teal-500/5 p-3 text-xs">
+                    <div className="font-mono font-bold text-teal-300">
+                      {selectedIssue.ruleMatched.id} — {selectedIssue.ruleMatched.name}
+                    </div>
+                    <div className="mt-1 text-slate-300">{selectedIssue.ruleMatched.condition}</div>
+                  </div>
+                )}
+                <ul className="mt-3 space-y-1.5 text-xs text-slate-300">
+                  {(selectedIssue.reasoningTrace || []).map((step, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="font-mono text-teal-400">0{i + 1}.</span>
+                      <span>{step}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Escalation Chain & History */}
+              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+                <p className="text-xs font-bold uppercase tracking-wider text-amber-400">
+                  Authority Escalation Chain &amp; History
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {(selectedIssue.escalationChain || []).map((auth, idx) => {
+                    const isCurrent = auth === selectedIssue.assignedRole;
+                    return (
+                      <React.Fragment key={auth}>
+                        <span
+                          className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                            isCurrent
+                              ? 'border-teal-500 bg-teal-500/20 text-teal-200'
+                              : 'border-slate-800 bg-slate-900 text-slate-400'
+                          }`}
+                        >
+                          {auth}
+                        </span>
+                        {idx < selectedIssue.escalationChain.length - 1 && (
+                          <span className="text-slate-600">&rarr;</span>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+
+                {selectedIssue.escalationHistory && selectedIssue.escalationHistory.length > 0 ? (
+                  <div className="mt-3 space-y-2">
+                    {selectedIssue.escalationHistory.map((ev, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-200"
+                      >
+                        <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                        <div>
+                          <span className="font-semibold">
+                            {ev.from} &rarr; {ev.to}
+                          </span>
+                          <p className="text-[11px] text-rose-300/80">{ev.reason}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-3 text-xs text-slate-500">
+                    No SLA breaches recorded yet. Watchdog armed for {selectedIssue.slaHours}h SLA.
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
