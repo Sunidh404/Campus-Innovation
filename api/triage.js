@@ -1,9 +1,19 @@
 // Vercel Serverless Function (Web Request/Response Handler)
 // Multimodal Gemini Flash AI Triage + Vision Evidence Analyzer.
-// Server-side GEMINI_API_KEY only — uses x-goog-api-key header, auto-discovers models on 404,
-// and falls back cleanly to deterministic mode if missing or upstream fails.
+// Server-side GEMINI_API_KEY only — caches discovered models in module memory, enforces 4s per-attempt
+// upstream timeouts to finish inside Vercel's ~10s limit, and logs per-attempt status + elapsed ms.
 
 const DEFAULT_MODEL = 'gemini-2.5-flash';
+const UPSTREAM_TIMEOUT_MS = 4000;
+const DISCOVERY_TIMEOUT_MS = 3000;
+const SERVER_BUDGET_MS = 8500;
+const MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
+
+let cachedModels = null;
+let cachedModelsAt = 0;
+
+const EXCLUDED_MODEL_PATTERN =
+  /(image|imagen|embedding|embed|tts|audio|live|robotics|veo|computer-use|aqa|learnlm|deep-research|preview-tts|bisect)/i;
 
 function normalizeModelId(modelName = '') {
   return String(modelName).trim().replace(/^models\//i, '');
@@ -24,14 +34,11 @@ async function readUpstreamError(response, apiKey) {
     raw = await response.text();
     const parsed = JSON.parse(raw);
     const msg = parsed?.error?.message || raw;
-    return sanitizeSecret(msg, apiKey).slice(0, 220);
+    return sanitizeSecret(msg, apiKey).slice(0, 180);
   } catch {
-    return sanitizeSecret(raw || `HTTP ${response.status}`, apiKey).slice(0, 220);
+    return sanitizeSecret(raw || `HTTP ${response.status}`, apiKey).slice(0, 180);
   }
 }
-
-const EXCLUDED_MODEL_PATTERN =
-  /(image|imagen|embedding|embed|tts|audio|live|robotics|veo|computer-use|aqa|learnlm|deep-research|preview-tts|bisect)/i;
 
 function scoreCandidateModel(id) {
   const lower = id.toLowerCase();
@@ -54,7 +61,6 @@ function scoreCandidateModel(id) {
     score += parseFloat(verMatch[1]) * 20;
   }
 
-  // Slightly prefer canonical aliases over dated/numbered snapshots when scores tie
   const segments = lower.split('-').length;
   score -= segments * 0.5;
 
@@ -62,11 +68,24 @@ function scoreCandidateModel(id) {
 }
 
 async function discoverFlashModels(apiKey, excludeModel = '') {
+  if (
+    Array.isArray(cachedModels) &&
+    cachedModels.length > 0 &&
+    Date.now() - cachedModelsAt < MODEL_CACHE_TTL_MS
+  ) {
+    return cachedModels.filter((id) => id !== excludeModel);
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), DISCOVERY_TIMEOUT_MS);
+
   try {
     const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
       method: 'GET',
       headers: { 'x-goog-api-key': apiKey },
+      signal: controller.signal,
     });
+    clearTimeout(timeoutId);
     if (!res.ok) return [];
 
     const data = await res.json();
@@ -79,7 +98,7 @@ async function discoverFlashModels(apiKey, excludeModel = '') {
           : [];
         if (!methods.includes('generateContent')) return false;
         const id = normalizeModelId(m.name);
-        if (!id || id === excludeModel) return false;
+        if (!id) return false;
         if (!/^gemini-/i.test(id)) return false;
         if (EXCLUDED_MODEL_PATTERN.test(id)) return false;
         return true;
@@ -87,29 +106,64 @@ async function discoverFlashModels(apiKey, excludeModel = '') {
       .map((m) => normalizeModelId(m.name));
 
     candidates.sort((a, b) => scoreCandidateModel(b) - scoreCandidateModel(a));
-    return candidates;
+
+    cachedModels = candidates;
+    cachedModelsAt = Date.now();
+
+    return candidates.filter((id) => id !== excludeModel);
   } catch (err) {
+    clearTimeout(timeoutId);
     console.error('Model discovery error:', sanitizeSecret(err?.message || '', apiKey));
     return [];
   }
 }
 
-async function callGenerateContent(modelId, apiKey, requestBody) {
+async function callGenerateContent(modelId, apiKey, requestBody, timeoutMs = UPSTREAM_TIMEOUT_MS) {
   const cleanId = normalizeModelId(modelId);
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     cleanId
   )}:generateContent`;
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
-    },
-    body: JSON.stringify(requestBody),
-  });
+  const attemptStart = Date.now();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-  return { response, modelId: cleanId };
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify(requestBody),
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+    return {
+      ok: response.ok,
+      status: response.status,
+      response,
+      modelId: cleanId,
+      elapsedMs: Date.now() - attemptStart,
+      timedOut: false,
+      errorMessage: '',
+    };
+  } catch (err) {
+    clearTimeout(timeoutId);
+    const elapsedMs = Date.now() - attemptStart;
+    const isTimeout = err?.name === 'AbortError' || /abort/i.test(err?.message || '');
+    return {
+      ok: false,
+      status: isTimeout ? 408 : 502,
+      response: null,
+      modelId: cleanId,
+      elapsedMs,
+      timedOut: isTimeout,
+      errorMessage: isTimeout
+        ? `timeout after ${elapsedMs}ms`
+        : sanitizeSecret(err?.message || 'network error', apiKey).slice(0, 140),
+    };
+  }
 }
 
 export async function GET() {
@@ -120,6 +174,7 @@ export async function GET() {
     aiConfigured: Boolean(apiKey),
     mode: apiKey ? 'gemini' : 'deterministic',
     model: apiKey ? model : null,
+    cachedModelCount: Array.isArray(cachedModels) ? cachedModels.length : 0,
   });
 }
 
@@ -228,76 +283,90 @@ export async function POST(request) {
     },
   };
 
+  const attemptLogs = [];
   let attemptedModel = primaryModel;
+  let successfulResult = null;
 
   try {
-    let { response: geminiResponse, modelId } = await callGenerateContent(
-      primaryModel,
-      apiKey,
-      requestBody
-    );
-    attemptedModel = modelId;
+    let attempt = await callGenerateContent(primaryModel, apiKey, requestBody, UPSTREAM_TIMEOUT_MS);
+    attemptedModel = attempt.modelId;
 
-    if (
-      geminiResponse.status === 404 ||
-      geminiResponse.status === 429 ||
-      geminiResponse.status === 503
-    ) {
-      const firstStatus = geminiResponse.status;
-      const firstErr = await readUpstreamError(geminiResponse, apiKey);
-      console.error(`Gemini HTTP ${firstStatus} on model "${modelId}": ${firstErr}`);
+    if (attempt.ok) {
+      successfulResult = attempt;
+    } else {
+      const detail = attempt.response
+        ? await readUpstreamError(attempt.response, apiKey)
+        : attempt.errorMessage;
+      attemptLogs.push(`${attempt.modelId}: HTTP ${attempt.status} (${attempt.elapsedMs}ms) - ${detail}`);
+      console.error(`Gemini attempt failed [${attemptLogs[attemptLogs.length - 1]}]`);
 
-      const discoveredModels = await discoverFlashModels(apiKey, modelId);
-      const retryQueue = discoveredModels.slice(0, 2);
+      const retryable =
+        attempt.timedOut ||
+        attempt.status === 404 ||
+        attempt.status === 429 ||
+        attempt.status === 503 ||
+        attempt.status === 502;
 
-      if (retryQueue.length === 0) {
-        return Response.json(
-          {
-            ok: false,
-            mode: 'deterministic',
-            fallbackReason: `HTTP ${firstStatus} on "${modelId}" (no fallback text/vision Gemini model discovered): ${firstErr}`,
-            triageMs: Date.now() - startMs,
-          },
-          { status: 200 }
-        );
-      }
+      if (retryable && Date.now() - startMs < SERVER_BUDGET_MS - 1800) {
+        const discoveredModels = await discoverFlashModels(apiKey, attempt.modelId);
+        // Cap retries cleanly to at most 2 fast attempts within Vercel budget
+        const retryQueue = discoveredModels.slice(0, 2);
 
-      for (const candidateModel of retryQueue) {
-        attemptedModel = candidateModel;
-        const retry = await callGenerateContent(candidateModel, apiKey, requestBody);
-        geminiResponse = retry.response;
-        modelId = retry.modelId;
+        for (const candidateModel of retryQueue) {
+          const remainingBudget = SERVER_BUDGET_MS - (Date.now() - startMs);
+          if (remainingBudget < 1500) {
+            attemptLogs.push(`budget-exhausted before ${candidateModel} (${Date.now() - startMs}ms)`);
+            break;
+          }
 
-        if (geminiResponse.ok) break;
+          attemptedModel = candidateModel;
+          const perAttemptTimeout = Math.min(UPSTREAM_TIMEOUT_MS, remainingBudget);
+          const retry = await callGenerateContent(
+            candidateModel,
+            apiKey,
+            requestBody,
+            perAttemptTimeout
+          );
 
-        if (
-          geminiResponse.status !== 404 &&
-          geminiResponse.status !== 429 &&
-          geminiResponse.status !== 503
-        ) {
-          break;
+          if (retry.ok) {
+            successfulResult = retry;
+            break;
+          }
+
+          const retryDetail = retry.response
+            ? await readUpstreamError(retry.response, apiKey)
+            : retry.errorMessage;
+          attemptLogs.push(
+            `${retry.modelId}: HTTP ${retry.status} (${retry.elapsedMs}ms) - ${retryDetail}`
+          );
+          console.error(`Gemini retry failed [${attemptLogs[attemptLogs.length - 1]}]`);
+
+          if (
+            !retry.timedOut &&
+            retry.status !== 404 &&
+            retry.status !== 429 &&
+            retry.status !== 503 &&
+            retry.status !== 502
+          ) {
+            break;
+          }
         }
       }
     }
 
-    if (!geminiResponse.ok) {
-      const errMessage = await readUpstreamError(geminiResponse, apiKey);
-      console.error(
-        `Gemini API HTTP ${geminiResponse.status} on model "${attemptedModel}":`,
-        errMessage
-      );
+    if (!successfulResult) {
       return Response.json(
         {
           ok: false,
           mode: 'deterministic',
-          fallbackReason: `HTTP ${geminiResponse.status} on "${attemptedModel}": ${errMessage}`,
+          fallbackReason: sanitizeSecret(attemptLogs.join(' | '), apiKey).slice(0, 420),
           triageMs: Date.now() - startMs,
         },
         { status: 200 }
       );
     }
 
-    const result = await geminiResponse.json();
+    const result = await successfulResult.response.json();
     const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text || '';
     const cleaned = rawText
       .replace(/^```json\s*/i, '')
@@ -336,8 +405,8 @@ export async function POST(request) {
     return Response.json({
       ok: true,
       mode: 'gemini',
-      model: attemptedModel,
-      modelUsed: attemptedModel,
+      model: successfulResult.modelId,
+      modelUsed: successfulResult.modelId,
       triageMs,
       title: typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title.trim() : title,
       category: safeCategory,
@@ -375,12 +444,13 @@ export async function POST(request) {
     });
   } catch (error) {
     const safeMsg = sanitizeSecret(error?.message || 'Unexpected error', apiKey).slice(0, 180);
+    const logsSummary = attemptLogs.length > 0 ? `${attemptLogs.join(' | ')} | ` : '';
     console.error(`Gemini multimodal triage error on "${attemptedModel}":`, safeMsg);
     return Response.json(
       {
         ok: false,
         mode: 'deterministic',
-        fallbackReason: `Error on "${attemptedModel}": ${safeMsg}`,
+        fallbackReason: sanitizeSecret(`${logsSummary}${attemptedModel}: ${safeMsg}`, apiKey).slice(0, 420),
         triageMs: Date.now() - startMs,
       },
       { status: 200 }

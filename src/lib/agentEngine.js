@@ -761,7 +761,7 @@ export async function analyzePhotoWithAI({
 }) {
   const startMs = Date.now();
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 10000);
+  const timeoutId = setTimeout(() => controller.abort(), 25000);
 
   try {
     const response = await fetch('/api/triage', {
@@ -814,7 +814,7 @@ export async function runHybridTriage(
   const baseResult = runDeterministicPipeline(input, existingIssues, rules, institutionName);
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8500);
+  const timeoutId = setTimeout(() => controller.abort(), 25000);
 
   try {
     const response = await fetch('/api/triage', {
