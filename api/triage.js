@@ -30,17 +30,47 @@ async function readUpstreamError(response, apiKey) {
   }
 }
 
-async function discoverFlashModel(apiKey, excludeModel = '') {
+const EXCLUDED_MODEL_PATTERN =
+  /(image|imagen|embedding|embed|tts|audio|live|robotics|veo|computer-use|aqa|learnlm|deep-research|preview-tts|bisect)/i;
+
+function scoreCandidateModel(id) {
+  const lower = id.toLowerCase();
+  let score = 0;
+
+  if (/^gemini-.*flash/i.test(lower)) {
+    score += lower.includes('lite') ? 600 : 1000;
+  } else {
+    score += 200;
+  }
+
+  if (/(deprecated|legacy)/i.test(lower)) {
+    score -= 500;
+  } else if (/(exp|preview)/i.test(lower)) {
+    score -= 100;
+  }
+
+  const verMatch = lower.match(/^gemini-(\d+(?:\.\d+)?)/);
+  if (verMatch) {
+    score += parseFloat(verMatch[1]) * 20;
+  }
+
+  // Slightly prefer canonical aliases over dated/numbered snapshots when scores tie
+  const segments = lower.split('-').length;
+  score -= segments * 0.5;
+
+  return score;
+}
+
+async function discoverFlashModels(apiKey, excludeModel = '') {
   try {
     const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
       method: 'GET',
       headers: { 'x-goog-api-key': apiKey },
     });
-    if (!res.ok) return null;
+    if (!res.ok) return [];
 
     const data = await res.json();
     const models = Array.isArray(data?.models) ? data.models : [];
-    const excludedPattern = /(embedding|tts|image-generation|imagen|veo|live|audio|robotics|aqa|bisect)/i;
 
     const candidates = models
       .filter((m) => {
@@ -50,34 +80,17 @@ async function discoverFlashModel(apiKey, excludeModel = '') {
         if (!methods.includes('generateContent')) return false;
         const id = normalizeModelId(m.name);
         if (!id || id === excludeModel) return false;
-        if (!id.toLowerCase().includes('gemini')) return false;
-        if (excludedPattern.test(id)) return false;
+        if (!/^gemini-/i.test(id)) return false;
+        if (EXCLUDED_MODEL_PATTERN.test(id)) return false;
         return true;
       })
       .map((m) => normalizeModelId(m.name));
 
-    if (candidates.length === 0) return null;
-
-    // Rank multimodal Flash models highest, preferring stable 2.5 / 2.0 / 1.5 releases
-    candidates.sort((a, b) => {
-      const score = (id) => {
-        const lower = id.toLowerCase();
-        let s = 0;
-        if (lower.includes('flash')) s += 100;
-        if (lower.includes('2.5')) s += 40;
-        else if (lower.includes('2.0')) s += 30;
-        else if (lower.includes('1.5')) s += 20;
-        if (lower.includes('lite')) s -= 5;
-        if (lower.includes('exp') || lower.includes('preview')) s -= 10;
-        return s;
-      };
-      return score(b) - score(a);
-    });
-
-    return candidates[0];
+    candidates.sort((a, b) => scoreCandidateModel(b) - scoreCandidateModel(a));
+    return candidates;
   } catch (err) {
     console.error('Model discovery error:', sanitizeSecret(err?.message || '', apiKey));
-    return null;
+    return [];
   }
 }
 
@@ -225,26 +238,45 @@ export async function POST(request) {
     );
     attemptedModel = modelId;
 
-    if (geminiResponse.status === 404) {
+    if (
+      geminiResponse.status === 404 ||
+      geminiResponse.status === 429 ||
+      geminiResponse.status === 503
+    ) {
+      const firstStatus = geminiResponse.status;
       const firstErr = await readUpstreamError(geminiResponse, apiKey);
-      console.error(`Gemini 404 on model "${modelId}": ${firstErr}`);
+      console.error(`Gemini HTTP ${firstStatus} on model "${modelId}": ${firstErr}`);
 
-      const discoveredModel = await discoverFlashModel(apiKey, modelId);
-      if (discoveredModel) {
-        attemptedModel = discoveredModel;
-        const retry = await callGenerateContent(discoveredModel, apiKey, requestBody);
-        geminiResponse = retry.response;
-        modelId = retry.modelId;
-      } else {
+      const discoveredModels = await discoverFlashModels(apiKey, modelId);
+      const retryQueue = discoveredModels.slice(0, 2);
+
+      if (retryQueue.length === 0) {
         return Response.json(
           {
             ok: false,
             mode: 'deterministic',
-            fallbackReason: `HTTP 404 on "${modelId}" (no fallback generateContent model discovered): ${firstErr}`,
+            fallbackReason: `HTTP ${firstStatus} on "${modelId}" (no fallback text/vision Gemini model discovered): ${firstErr}`,
             triageMs: Date.now() - startMs,
           },
           { status: 200 }
         );
+      }
+
+      for (const candidateModel of retryQueue) {
+        attemptedModel = candidateModel;
+        const retry = await callGenerateContent(candidateModel, apiKey, requestBody);
+        geminiResponse = retry.response;
+        modelId = retry.modelId;
+
+        if (geminiResponse.ok) break;
+
+        if (
+          geminiResponse.status !== 404 &&
+          geminiResponse.status !== 429 &&
+          geminiResponse.status !== 503
+        ) {
+          break;
+        }
       }
     }
 
