@@ -71,17 +71,27 @@ function loadInitialState() {
       };
     }
 
-    // Sync expanded RULE-001 safety & wildlife keywords into existing stored rules while keeping custom SLA/priority edits
+    // Sync expanded RULE-001 safety/wildlife & tightened RULE-006 keywords into stored rules while keeping custom SLA/priority edits
     const defaultSafetyRule = DEFAULT_RULES[0];
+    const defaultHostelRule = DEFAULT_RULES.find((r) => r.id === 'RULE-006');
     const syncedRules = nextState.rules.map((r) => {
-      if (r.id !== 'RULE-001') return r;
-      const mergedKeywords = Array.from(new Set([...(r.keywords || []), ...defaultSafetyRule.keywords]));
-      return {
-        ...r,
-        name: defaultSafetyRule.name,
-        conditionLabel: defaultSafetyRule.conditionLabel,
-        keywords: mergedKeywords,
-      };
+      if (r.id === 'RULE-001') {
+        const mergedKeywords = Array.from(new Set([...(r.keywords || []), ...defaultSafetyRule.keywords]));
+        return {
+          ...r,
+          name: defaultSafetyRule.name,
+          conditionLabel: defaultSafetyRule.conditionLabel,
+          keywords: mergedKeywords,
+        };
+      }
+      if (r.id === 'RULE-006' && defaultHostelRule) {
+        return {
+          ...r,
+          conditionLabel: defaultHostelRule.conditionLabel,
+          keywords: [...defaultHostelRule.keywords],
+        };
+      }
+      return r;
     });
 
     // Safely upgrade any non-resolved legacy safety/wildlife tickets (e.g. snake intrusion) to P1 RULE-001

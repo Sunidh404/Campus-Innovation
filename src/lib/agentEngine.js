@@ -33,6 +33,26 @@ export const DEFAULT_RULES = [
     enabled: true,
     category: 'Safety',
     keywords: [
+      'monster',
+      'beast',
+      'creature',
+      'predator',
+      'wild animal',
+      'animal',
+      'janwar',
+      'jaanwar',
+      'tiger',
+      'lion',
+      'leopard',
+      'panther',
+      'bear',
+      'wolf',
+      'monkey',
+      'bandar',
+      'lizard',
+      'crocodile',
+      'magarmach',
+      'rat',
       'snake',
       'saamp',
       'saap',
@@ -55,6 +75,39 @@ export const DEFAULT_RULES = [
       'animal attack',
       'wildlife',
       'intrusion',
+      'intruder',
+      'stranger',
+      'thief',
+      'chor',
+      'burglar',
+      'robber',
+      'stalker',
+      'ghost',
+      'bhoot',
+      'spirit',
+      'creepy',
+      'scary',
+      'terrified',
+      'panic',
+      'trapped',
+      'locked inside',
+      'attack',
+      'threat',
+      'unsafe',
+      'danger',
+      'dangerous',
+      'emergency',
+      'urgent',
+      'help',
+      'bachao',
+      'khatra',
+      'dar',
+      'bomb',
+      'blast',
+      'shooting',
+      'gunshot',
+      'corpse',
+      'body',
       'fire',
       'aag',
       'smoke',
@@ -83,24 +136,19 @@ export const DEFAULT_RULES = [
       'unconscious',
       'medical',
       'ambulance',
-      'emergency',
       'assault',
       'fight',
       'ragging',
       'harassment',
-      'threat',
       'weapon',
       'knife',
-      'trapped',
-      'locked inside',
       'flood',
       'drowning',
       'accident',
       'hazard',
-      'danger',
       'burning',
     ],
-    conditionLabel: 'IF safety, wildlife/snake, fire, electrical, or medical hazard signals detected',
+    conditionLabel: 'IF safety, threat/creature, wildlife/snake, fire, electrical, or medical hazard signals detected',
     priority: 'P1',
     slaHours: 2,
     department: 'Campus Safety & Electrical Ops',
@@ -229,25 +277,38 @@ export const DEFAULT_RULES = [
     enabled: true,
     category: 'Hostel',
     keywords: [
-      'hostel',
       'plumbing',
+      'pipe',
       'tap',
       'leak',
+      'leaking',
+      'flush',
+      'drain',
+      'washroom',
+      'toilet',
+      'bathroom',
+      'sewage',
       'door',
       'lock',
+      'hinge',
+      'window',
       'fan',
+      'regulator',
       'light',
-      'washroom',
-      'bathroom',
-      'corridor',
+      'bulb',
+      'tube',
+      'switch',
       'mattress',
-      'room',
+      'chair',
+      'table',
+      'desk',
+      'bed',
       'seepage',
-      'drain',
       'cleaning',
       'geyser',
+      'cooler',
     ],
-    conditionLabel: 'IF hostel room repair, plumbing, or corridor maintenance',
+    conditionLabel: 'IF hostel room repair, plumbing, electrical fixture, or maintenance keyword matched',
     priority: 'P3',
     slaHours: 24,
     department: 'Hostel Maintenance Wing',
@@ -510,8 +571,20 @@ export function getZoneCoAlerts({ title = '', description = '', location = '', c
   };
 }
 
+const MAINTENANCE_WORDS =
+  /\b(?:leak|leaking|plumb|pipe|tap|flush|drain|washroom|toilet|bathroom|sewage|water cooler|filter|food|mess|spoiled|menu|fan|regulator|light|bulb|tube|switch|socket|ac|air cond|cooler|chair|table|desk|bed|mattress|door|lock|hinge|window|glass|paint|wall|clean|dirty|dust|garbage|broom|sweeping|wifi|wi-fi|internet|lan|router|network|lms|portal|projector|pc|computer|oscilloscope|lab bench|exam|hall ticket|admit card|timetable|grade|bicycle|parking)\b/i;
+
+const PRESENCE_INTRUSION_PATTERN =
+  /\b(?:there is|there's|saw|spotted|found|entered|came in|inside|in my|ghus|aaya|aayi|aa gaya|aa gayi)\b/i;
+
+const PRESENCE_ZONE_PATTERN =
+  /\b(?:room|hostel|corridor|floor|hall|campus|lab|mess|washroom|bathroom|dorm|wing)\b/i;
+
+const HOSTEL_ZONE_ONLY_TOKENS = new Set(['hostel', 'room', 'corridor', 'wing', 'floor']);
+
 export function evaluateRules({ title = '', description = '', location = '' }, rules = DEFAULT_RULES) {
-  const combined = normalizeText(`${title} ${description} ${location}`);
+  const rawCombined = `${title} ${description} ${location}`.trim();
+  const combined = normalizeText(rawCombined);
   const activeRules = rules.filter((r) => r.enabled);
 
   // Enforce strict priority tier evaluation: P1 (RULE-001 -> RULE-002) -> P2 (RULE-003 -> RULE-004) -> P3 -> P4
@@ -525,10 +598,36 @@ export function evaluateRules({ title = '', description = '', location = '' }, r
   const matchedRules = [];
   for (const rule of orderedRules) {
     if (!rule.keywords || rule.keywords.length === 0) continue;
-    const hits = rule.keywords.filter((kw) => matchesKeyword(combined, kw));
+    let hits = rule.keywords.filter((kw) => matchesKeyword(combined, kw));
+    // Tighten RULE-006: never fire solely on generic location tokens like "hostel" or "room"
+    if (rule.id === 'RULE-006') {
+      const nonZoneHits = hits.filter((kw) => !HOSTEL_ZONE_ONLY_TOKENS.has(normalizeText(kw)));
+      if (nonZoneHits.length === 0) {
+        hits = [];
+      }
+    }
     if (hits.length > 0) {
       matchedRules.push({ rule, hits });
     }
+  }
+
+  // Safety-First Unrecognised Presence Guard (runs BEFORE RULE-005/RULE-006 if no RULE-001 keyword already fired)
+  const safetyRule = orderedRules.find((r) => r.id === 'RULE-001');
+  const hasExplicitP1 = matchedRules.some((m) => m.rule.id === 'RULE-001');
+  let safetyPresenceGuardFired = false;
+
+  if (
+    safetyRule &&
+    !hasExplicitP1 &&
+    PRESENCE_INTRUSION_PATTERN.test(rawCombined) &&
+    PRESENCE_ZONE_PATTERN.test(rawCombined) &&
+    !MAINTENANCE_WORDS.test(rawCombined)
+  ) {
+    safetyPresenceGuardFired = true;
+    matchedRules.unshift({
+      rule: safetyRule,
+      hits: ['unexpected-presence-guard'],
+    });
   }
 
   matchedRules.sort((a, b) => {
@@ -579,24 +678,35 @@ export function evaluateRules({ title = '', description = '', location = '' }, r
   const now = new Date();
   const slaDeadline = new Date(now.getTime() + effectiveSla * 60 * 60 * 1000).toISOString();
 
-  const reasoningTrace = [
-    `Parsed tokens & location context -> matched ${primaryEntry.hits.map((h) => `"${h}"`).join(', ')}.`,
-    `Fired ${primaryRule.id} (${primaryRule.name}): ${primaryRule.conditionLabel}.`,
-    escalatedBySignal
-      ? `Urgency amplifier detected (${criticalHits.slice(0, 3).join(', ')}) -> boosted priority to ${effectivePriority} (${effectiveSla}h SLA).`
-      : `Assigned SLA target ${effectiveSla}h with priority ${effectivePriority}.`,
-    `Routed to ${primaryRule.assignedRole} (${primaryRule.department}); escalation chain: ${primaryRule.escalationChain.join(' -> ')}.`,
-    ...(ccRoles.length > 0
-      ? [`Zone Safety Co-Alert CC dispatched to: ${ccRoles.join(', ')}.`]
-      : []),
-  ];
+  const reasoningTrace = safetyPresenceGuardFired
+    ? [
+        'Safety-first guard: unexpected presence/threat reported in residential or campus zone (no maintenance keyword matched); routed as P1 for rapid human verification.',
+        `Fired ${primaryRule.id} (${primaryRule.name}) -> Priority ${effectivePriority}, ${effectiveSla}h SLA.`,
+        `Routed to ${primaryRule.assignedRole} (${primaryRule.department}); escalation chain: ${primaryRule.escalationChain.join(' -> ')}.`,
+        ...(ccRoles.length > 0
+          ? [`Zone Safety Co-Alert CC dispatched to: ${ccRoles.join(', ')}.`]
+          : []),
+      ]
+    : [
+        `Parsed tokens & location context -> matched ${primaryEntry.hits.map((h) => `"${h}"`).join(', ')}.`,
+        `Fired ${primaryRule.id} (${primaryRule.name}): ${primaryRule.conditionLabel}.`,
+        escalatedBySignal
+          ? `Urgency amplifier detected (${criticalHits.slice(0, 3).join(', ')}) -> boosted priority to ${effectivePriority} (${effectiveSla}h SLA).`
+          : `Assigned SLA target ${effectiveSla}h with priority ${effectivePriority}.`,
+        `Routed to ${primaryRule.assignedRole} (${primaryRule.department}); escalation chain: ${primaryRule.escalationChain.join(' -> ')}.`,
+        ...(ccRoles.length > 0
+          ? [`Zone Safety Co-Alert CC dispatched to: ${ccRoles.join(', ')}.`]
+          : []),
+      ];
 
   return {
     category: primaryRule.category,
     ruleMatched: {
       id: primaryRule.id,
       name: primaryRule.name,
-      condition: primaryRule.conditionLabel,
+      condition: safetyPresenceGuardFired
+        ? 'Safety-first unrecognised presence/threat guard in campus zone'
+        : primaryRule.conditionLabel,
       matchedKeywords: primaryEntry.hits,
     },
     secondaryRules: matchedRules.slice(1).map((m) => m.rule.id),
@@ -608,6 +718,7 @@ export function evaluateRules({ title = '', description = '', location = '' }, r
     escalationChain: [...primaryRule.escalationChain],
     ccRoles,
     zoneWatcher,
+    safetyPresenceGuardFired,
     reasoningTrace,
   };
 }
@@ -652,6 +763,7 @@ export function upgradeSafetyTickets(issues = [], rules = DEFAULT_RULES) {
         slaDeadline: tightenedDeadline,
         department: decision.department,
         assignedRole: decision.assignedRole,
+        sentiment: 'Urgent / High Alert',
         escalationChain: decision.escalationChain,
         ccRoles: decision.ccRoles,
         zoneWatcher: decision.zoneWatcher,
@@ -996,6 +1108,10 @@ export function runDeterministicPipeline(input, existingIssues = [], rules = DEF
   });
 
   const elapsedMs = Math.max(1, Math.round((performance.now ? performance.now() : Date.now()) - startMs));
+  const effectiveSentiment =
+    decision.priority === 'P1' || decision.ruleMatched.id === 'RULE-001'
+      ? 'Urgent / High Alert'
+      : parsed.sentiment;
 
   return {
     ticketId: draftTicketId,
@@ -1005,9 +1121,11 @@ export function runDeterministicPipeline(input, existingIssues = [], rules = DEF
     confidence: 88,
     hazardDetected: decision.priority === 'P1',
     visibleEvidenceSummary: evidenceText,
-    aiReasoning: decision.reasoningTrace[1] || decision.reasoningTrace[0],
+    aiReasoning: decision.safetyPresenceGuardFired
+      ? decision.reasoningTrace[0]
+      : decision.reasoningTrace[1] || decision.reasoningTrace[0],
     photoDataUrl: input.photoDataUrl || '',
-    parsed: { ...parsed, building: effectiveLocation },
+    parsed: { ...parsed, sentiment: effectiveSentiment, building: effectiveLocation },
     duplicate,
     decision,
     notifications,
@@ -1196,7 +1314,9 @@ export async function runHybridTriage(
       parsed: {
         ...baseResult.parsed,
         summary: finalSummary,
-        sentiment: data.sentiment || baseResult.parsed.sentiment,
+        sentiment: isDeterministicP1Safety
+          ? 'Urgent / High Alert'
+          : data.sentiment || baseResult.parsed.sentiment,
         urgencySignals: finalSignals,
       },
       decision: {
