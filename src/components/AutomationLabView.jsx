@@ -143,7 +143,7 @@ export default function AutomationLabView({
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
-                <th className="pb-3 pr-3">Rule</th>
+                <th className="pb-3 pr-3">Eval Order &amp; Rule</th>
                 <th className="pb-3 pr-3">Condition</th>
                 <th className="pb-3 pr-3">Priority</th>
                 <th className="pb-3 pr-3">SLA (hrs)</th>
@@ -152,11 +152,22 @@ export default function AutomationLabView({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">
-              {state.rules.map((rule) => (
+              {[...state.rules]
+                .sort((a, b) => {
+                  const weight = { P1: 1, P2: 2, P3: 3, P4: 4 };
+                  const diff = (weight[a.priority] || 4) - (weight[b.priority] || 4);
+                  return diff !== 0 ? diff : a.id.localeCompare(b.id);
+                })
+                .map((rule, idx) => (
                 <tr key={rule.id} className={!rule.enabled ? 'opacity-50' : ''}>
                   <td className="py-3 pr-3">
-                    <div className="font-mono font-bold text-teal-300">{rule.id}</div>
-                    <div className="text-[11px] font-medium text-slate-200">{rule.name}</div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                        Priority #{idx + 1}
+                      </span>
+                      <span className="font-mono font-bold text-teal-300">{rule.id}</span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] font-medium text-slate-200">{rule.name}</div>
                   </td>
                   <td className="py-3 pr-3 max-w-xs text-slate-300">{rule.conditionLabel}</td>
                   <td className="py-3 pr-3">

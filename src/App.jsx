@@ -13,11 +13,19 @@ import {
   RotateCcw,
   ShieldCheck,
   Sparkles,
+  UserCheck,
   X,
   Zap,
 } from 'lucide-react';
 import { DEFAULT_INSTITUTION_NAME, createSeedState, getLevelInfo } from './data/seedData.js';
-import { checkAiEngineStatus, simulateSlaAdvance } from './lib/agentEngine.js';
+import {
+  AUTHORITY_ROLES,
+  DEFAULT_RULES,
+  checkAiEngineStatus,
+  escalateSingleIssue,
+  simulateSlaAdvance,
+  upgradeSafetyTickets,
+} from './lib/agentEngine.js';
 import OverviewDashboard from './components/OverviewDashboard.jsx';
 import SubmitIssueView from './components/SubmitIssueView.jsx';
 import IssuesBoardView from './components/IssuesBoardView.jsx';
@@ -63,7 +71,27 @@ function loadInitialState() {
       };
     }
 
-    return nextState;
+    // Sync expanded RULE-001 safety & wildlife keywords into existing stored rules while keeping custom SLA/priority edits
+    const defaultSafetyRule = DEFAULT_RULES[0];
+    const syncedRules = nextState.rules.map((r) => {
+      if (r.id !== 'RULE-001') return r;
+      const mergedKeywords = Array.from(new Set([...(r.keywords || []), ...defaultSafetyRule.keywords]));
+      return {
+        ...r,
+        name: defaultSafetyRule.name,
+        conditionLabel: defaultSafetyRule.conditionLabel,
+        keywords: mergedKeywords,
+      };
+    });
+
+    // Safely upgrade any non-resolved legacy safety/wildlife tickets (e.g. snake intrusion) to P1 RULE-001
+    const { updatedIssues } = upgradeSafetyTickets(nextState.issues, syncedRules);
+
+    return {
+      ...nextState,
+      rules: syncedRules,
+      issues: updatedIssues,
+    };
   } catch {
     return createSeedState();
   }
@@ -81,6 +109,7 @@ const NAV_ITEMS = [
 export default function App() {
   const [state, setState] = useState(loadInitialState);
   const [activeTab, setActiveTab] = useState('overview');
+  const [viewAsRole, setViewAsRole] = useState('student');
   const [simpleView, setSimpleView] = useState(false);
   const [aiStatus, setAiStatus] = useState('deterministic'); // 'gemini' | 'deterministic'
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -157,9 +186,22 @@ export default function App() {
   const handleResetDemo = () => {
     const fresh = createSeedState();
     setState(fresh);
+    setViewAsRole('student');
     setLastSimMessage('');
     setModalDoc(null);
     showToast('Demo data reset cleanly to initial hackathon seed state.');
+  };
+
+  const handleChangeViewAsRole = (nextRole) => {
+    setViewAsRole(nextRole);
+    if (nextRole !== 'student') {
+      setSimpleView(false);
+      setActiveTab('issues');
+      const roleLabel = AUTHORITY_ROLES.find((r) => r.id === nextRole)?.label || nextRole;
+      showToast(`Switched to Authority Portal: ${roleLabel}`);
+    } else {
+      showToast('Switched back to Student View');
+    }
   };
 
   const handleUpdateInstitution = (newName) => {
@@ -191,6 +233,8 @@ export default function App() {
       assignedRole: triageResult.decision.assignedRole,
       escalationChain: triageResult.decision.escalationChain,
       escalationLevel: 0,
+      ccRoles: triageResult.decision.ccRoles || [],
+      zoneWatcher: triageResult.decision.zoneWatcher || '',
       upvotes: 1,
       reporterName: formInput.reporterName || state.userProfile.name,
       reporterBranch: formInput.reporterBranch || state.userProfile.branch,
@@ -323,6 +367,23 @@ export default function App() {
       };
     });
     showToast(`Fix verified for ${issueId}! +30 Civic Karma XP awarded.`);
+  };
+
+  const handleEscalateIssueNow = (issueId) => {
+    setState((prev) => {
+      const target = prev.issues.find((i) => i.id === issueId);
+      if (!target || target.status === 'Resolved' || target.status === 'Verified') return prev;
+      const { updatedIssue, memo, notif, act } = escalateSingleIssue(target, prev.institutionName);
+      showToast(`${issueId} escalated to ${updatedIssue.assignedRole}; Escalation Memo ${memo.id} generated.`);
+      return {
+        ...prev,
+        issues: prev.issues.map((i) => (i.id === issueId ? updatedIssue : i)),
+        documents: [memo, ...prev.documents],
+        notifications: [notif, ...prev.notifications],
+        activityLog: [act, ...prev.activityLog],
+        ...applyXpAndStats(prev, 10, { escalationsTriggered: 1 }),
+      };
+    });
   };
 
   const handleSimulateSla = (hours) => {
@@ -484,8 +545,26 @@ export default function App() {
           })}
         </nav>
 
-        {/* Bottom Sidebar: User XP + Reset Demo */}
+        {/* Bottom Sidebar: View As Role Switcher + User XP + Reset Demo */}
         <div className="border-t border-slate-800/90 p-4 space-y-3">
+          <div className="rounded-xl border border-amber-500/30 bg-slate-950/80 p-2.5">
+            <label className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+              <UserCheck className="h-3 w-3" />
+              View As Role
+            </label>
+            <select
+              value={viewAsRole}
+              onChange={(e) => handleChangeViewAsRole(e.target.value)}
+              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:border-teal-500 focus:outline-none"
+            >
+              {AUTHORITY_ROLES.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-slate-200">{state.userProfile.name}</span>
@@ -707,8 +786,11 @@ export default function App() {
               {activeTab === 'issues' && (
                 <IssuesBoardView
                   state={state}
+                  viewAsRole={viewAsRole}
+                  onChangeViewAsRole={handleChangeViewAsRole}
                   onUpdateStatus={handleUpdateIssueStatus}
                   onVerifyFix={handleVerifyFix}
+                  onEscalateNow={handleEscalateIssueNow}
                   onUpvoteIssue={handleUpvoteIssue}
                   onOpenDocument={setModalDoc}
                 />

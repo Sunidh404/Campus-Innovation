@@ -14,32 +14,93 @@ export const PRIORITIES = ['P1', 'P2', 'P3', 'P4'];
 
 export const STATUSES = ['Open', 'In Progress', 'Escalated', 'Resolved', 'Verified'];
 
+export const AUTHORITY_ROLES = [
+  { id: 'student', label: 'Student View (Ishita Sharma)' },
+  { id: 'all_authorities', label: 'Authority Inbox: All Roles' },
+  { id: 'Hostel Warden', label: 'Hostel Warden' },
+  { id: 'Chief Proctor', label: 'Chief Proctor' },
+  { id: 'Dean Student Welfare', label: 'Dean Student Welfare' },
+  { id: 'Mess Committee Lead', label: 'Mess Committee Lead' },
+  { id: 'Lab Superintendent', label: 'Lab Superintendent' },
+  { id: 'Network Operations Lead', label: 'Network Operations Lead' },
+  { id: 'Controller of Examinations', label: 'Controller of Examinations' },
+];
+
 export const DEFAULT_RULES = [
   {
     id: 'RULE-001',
-    name: 'Life Safety, Electrical & Fire Hazard',
+    name: 'Life Safety, Hazard, Wildlife & Medical',
     enabled: true,
     category: 'Safety',
     keywords: [
+      'snake',
+      'saamp',
+      'saap',
+      'cobra',
+      'viper',
+      'reptile',
+      'venom',
+      'scorpion',
+      'bichhu',
+      'spider',
+      'wasp',
+      'bee',
+      'hive',
+      'madhumakkhi',
+      'dog bite',
+      'stray dog',
+      'biting',
+      'kutta',
+      'monkey attack',
+      'animal attack',
+      'wildlife',
+      'intrusion',
+      'fire',
+      'aag',
+      'smoke',
       'spark',
       'sparking',
-      'fire',
-      'smoke',
-      'shock',
       'short circuit',
       'live wire',
-      'gas leak',
-      'medical',
-      'fainted',
-      'injured',
-      'harassment',
-      'assault',
-      'broken railing',
-      'burning',
-      'emergency',
       'exposed wire',
+      'shock',
+      'electrocution',
+      'gas leak',
+      'lpg',
+      'cylinder',
+      'chemical',
+      'acid',
+      'poison',
+      'toxic',
+      'ceiling collapse',
+      'glass broken',
+      'broken railing',
+      'bleeding',
+      'blood',
+      'injury',
+      'injured',
+      'fainted',
+      'unconscious',
+      'medical',
+      'ambulance',
+      'emergency',
+      'assault',
+      'fight',
+      'ragging',
+      'harassment',
+      'threat',
+      'weapon',
+      'knife',
+      'trapped',
+      'locked inside',
+      'flood',
+      'drowning',
+      'accident',
+      'hazard',
+      'danger',
+      'burning',
     ],
-    conditionLabel: 'IF safety/electrical/fire/medical hazard signals detected',
+    conditionLabel: 'IF safety, wildlife/snake, fire, electrical, or medical hazard signals detected',
     priority: 'P1',
     slaHours: 2,
     department: 'Campus Safety & Electrical Ops',
@@ -416,29 +477,70 @@ export function detectDuplicates({ title = '', description = '', location = '' }
   };
 }
 
+function escapeRegex(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesKeyword(normalizedText, kw) {
+  const normKw = normalizeText(kw);
+  if (!normKw) return false;
+  // Use strict word boundaries so short tokens like "bee", "aag", "ac", "lan" do not match substrings like "been" or "package"
+  const pattern = new RegExp(`(?:^|\\s)${escapeRegex(normKw)}(?:s|es)?(?:\\s|$)`, 'i');
+  return pattern.test(normalizedText);
+}
+
+export function getZoneCoAlerts({ title = '', description = '', location = '', category = '', priority = '' }) {
+  if (priority !== 'P1' && category !== 'Safety') {
+    return { ccRoles: [], zoneWatcher: '' };
+  }
+  const combined = normalizeText(`${title} ${description} ${location}`);
+  const ccRoles = [];
+  if (['hostel', 'room', 'dorm', 'corridor', 'wing', 'washroom'].some((k) => matchesKeyword(combined, k))) {
+    ccRoles.push('Hostel Warden');
+  }
+  if (['mess', 'canteen', 'dining', 'kitchen'].some((k) => matchesKeyword(combined, k))) {
+    ccRoles.push('Mess Committee Lead');
+  }
+  if (['lab', 'workshop', 'seminar hall', 'classroom', 'academic block'].some((k) => matchesKeyword(combined, k))) {
+    ccRoles.push('Lab Superintendent');
+  }
+  return {
+    ccRoles: Array.from(new Set(ccRoles)),
+    zoneWatcher: ccRoles[0] || '',
+  };
+}
+
 export function evaluateRules({ title = '', description = '', location = '' }, rules = DEFAULT_RULES) {
   const combined = normalizeText(`${title} ${description} ${location}`);
   const activeRules = rules.filter((r) => r.enabled);
 
+  // Enforce strict priority tier evaluation: P1 (RULE-001 -> RULE-002) -> P2 (RULE-003 -> RULE-004) -> P3 -> P4
+  const priorityWeight = { P1: 1, P2: 2, P3: 3, P4: 4 };
+  const orderedRules = [...activeRules].sort((a, b) => {
+    const pDiff = (priorityWeight[a.priority] || 4) - (priorityWeight[b.priority] || 4);
+    if (pDiff !== 0) return pDiff;
+    return a.id.localeCompare(b.id);
+  });
+
   const matchedRules = [];
-  for (const rule of activeRules) {
+  for (const rule of orderedRules) {
     if (!rule.keywords || rule.keywords.length === 0) continue;
-    const hits = rule.keywords.filter((kw) => combined.includes(normalizeText(kw)));
+    const hits = rule.keywords.filter((kw) => matchesKeyword(combined, kw));
     if (hits.length > 0) {
       matchedRules.push({ rule, hits });
     }
   }
 
-  // Sort matched rules by priority rank (P1 < P2 < P3 < P4) then hit count
-  const priorityWeight = { P1: 1, P2: 2, P3: 3, P4: 4 };
   matchedRules.sort((a, b) => {
-    const pDiff = priorityWeight[a.rule.priority] - priorityWeight[b.rule.priority];
+    const pDiff = (priorityWeight[a.rule.priority] || 4) - (priorityWeight[b.rule.priority] || 4);
     if (pDiff !== 0) return pDiff;
+    const idDiff = a.rule.id.localeCompare(b.rule.id);
+    if (idDiff !== 0) return idDiff;
     return b.hits.length - a.hits.length;
   });
 
   const fallbackRule =
-    activeRules.find((r) => r.id === 'RULE-007') ||
+    orderedRules.find((r) => r.id === 'RULE-007') ||
     DEFAULT_RULES[DEFAULT_RULES.length - 1];
 
   const primaryEntry = matchedRules[0] || { rule: fallbackRule, hits: ['fallback-default'] };
@@ -449,7 +551,7 @@ export function evaluateRules({ title = '', description = '', location = '' }, r
   let effectiveSla = primaryRule.slaHours;
   if (primaryRule.id === 'RULE-002') {
     const highUrgencyExam = ['clash', 'hall ticket', 'admit card', 'tomorrow', 'today'].some((k) =>
-      combined.includes(k)
+      matchesKeyword(combined, k)
     );
     if (!highUrgencyExam && effectivePriority === 'P1') {
       effectivePriority = 'P2';
@@ -458,13 +560,21 @@ export function evaluateRules({ title = '', description = '', location = '' }, r
   }
 
   // Urgency amplifier: if critical urgency signals appear on P3, escalate to P2
-  const criticalHits = URGENCY_SIGNALS.filter((sig) => combined.includes(sig));
+  const criticalHits = URGENCY_SIGNALS.filter((sig) => matchesKeyword(combined, sig));
   let escalatedBySignal = false;
   if (criticalHits.length >= 2 && effectivePriority === 'P3') {
     effectivePriority = 'P2';
     effectiveSla = Math.min(effectiveSla, 12);
     escalatedBySignal = true;
   }
+
+  const { ccRoles, zoneWatcher } = getZoneCoAlerts({
+    title,
+    description,
+    location,
+    category: primaryRule.category,
+    priority: effectivePriority,
+  });
 
   const now = new Date();
   const slaDeadline = new Date(now.getTime() + effectiveSla * 60 * 60 * 1000).toISOString();
@@ -476,6 +586,9 @@ export function evaluateRules({ title = '', description = '', location = '' }, r
       ? `Urgency amplifier detected (${criticalHits.slice(0, 3).join(', ')}) -> boosted priority to ${effectivePriority} (${effectiveSla}h SLA).`
       : `Assigned SLA target ${effectiveSla}h with priority ${effectivePriority}.`,
     `Routed to ${primaryRule.assignedRole} (${primaryRule.department}); escalation chain: ${primaryRule.escalationChain.join(' -> ')}.`,
+    ...(ccRoles.length > 0
+      ? [`Zone Safety Co-Alert CC dispatched to: ${ccRoles.join(', ')}.`]
+      : []),
   ];
 
   return {
@@ -493,14 +606,75 @@ export function evaluateRules({ title = '', description = '', location = '' }, r
     department: primaryRule.department,
     assignedRole: primaryRule.assignedRole,
     escalationChain: [...primaryRule.escalationChain],
+    ccRoles,
+    zoneWatcher,
     reasoningTrace,
   };
+}
+
+export function upgradeSafetyTickets(issues = [], rules = DEFAULT_RULES) {
+  const safetyRule = rules.find((r) => r.id === 'RULE-001') || DEFAULT_RULES[0];
+  let upgradedCount = 0;
+
+  const updatedIssues = issues.map((issue) => {
+    if (issue.status === 'Resolved' || issue.status === 'Verified') return issue;
+
+    const { ccRoles, zoneWatcher } = getZoneCoAlerts({
+      title: issue.title,
+      description: issue.description,
+      location: issue.location,
+      category: issue.category,
+      priority: issue.priority,
+    });
+
+    if (issue.priority === 'P1') {
+      if (ccRoles.length > 0 && (!issue.ccRoles || issue.ccRoles.length === 0)) {
+        return { ...issue, ccRoles, zoneWatcher };
+      }
+      return issue;
+    }
+
+    const decision = evaluateRules(
+      { title: issue.title, description: issue.description, location: issue.location },
+      [safetyRule]
+    );
+
+    if (decision.ruleMatched.id === 'RULE-001' && decision.ruleMatched.matchedKeywords[0] !== 'fallback-default') {
+      upgradedCount += 1;
+      const baseCreatedMs = issue.createdAt ? new Date(issue.createdAt).getTime() : Date.now();
+      const tightenedDeadline = new Date(baseCreatedMs + decision.slaHours * 60 * 60 * 1000).toISOString();
+
+      return {
+        ...issue,
+        category: 'Safety',
+        priority: 'P1',
+        slaHours: decision.slaHours,
+        slaDeadline: tightenedDeadline,
+        department: decision.department,
+        assignedRole: decision.assignedRole,
+        escalationChain: decision.escalationChain,
+        ccRoles: decision.ccRoles,
+        zoneWatcher: decision.zoneWatcher,
+        ruleMatched: decision.ruleMatched,
+        reasoningTrace: [
+          ...(issue.reasoningTrace || []),
+          `Safety Rule Upgrade: Matched RULE-001 (${decision.ruleMatched.matchedKeywords.join(', ')}) -> upgraded to P1 Safety (2h SLA, Chief Proctor${
+            decision.zoneWatcher ? `, Zone Alert CC: ${decision.zoneWatcher}` : ''
+          }).`,
+        ],
+      };
+    }
+
+    return issue;
+  });
+
+  return { updatedIssues, upgradedCount };
 }
 
 export function buildDispatchNotifications({ ticketId, title, decision, building, reporterName }) {
   const now = new Date().toISOString();
   const nextAuthority = decision.escalationChain[1] || decision.escalationChain[0];
-  return [
+  const list = [
     {
       id: `NOTIF-${Date.now()}-1`,
       ticketId,
@@ -529,6 +703,20 @@ export function buildDispatchNotifications({ ticketId, title, decision, building
       type: 'watchdog',
     },
   ];
+
+  if (Array.isArray(decision.ccRoles) && decision.ccRoles.length > 0) {
+    list.push({
+      id: `NOTIF-${Date.now()}-4`,
+      ticketId,
+      channel: 'Urgent Zone Co-Alert (CC)',
+      recipient: decision.ccRoles.join(', '),
+      message: `ZONE SAFETY CC [${decision.priority}]: ${title} at ${building}. Immediate zone containment requested alongside ${decision.assignedRole}.`,
+      timestamp: now,
+      type: 'escalation',
+    });
+  }
+
+  return list;
 }
 
 export function generateFormalDocument({
@@ -949,10 +1137,20 @@ export async function runHybridTriage(
       };
     }
 
-    const finalPriority = data.priority || baseResult.decision.priority;
-    const finalCategory = data.category || baseResult.decision.category;
-    const finalSlaHours = data.slaHours || baseResult.decision.slaHours;
-    const finalDepartment = data.suggestedDepartment || baseResult.decision.department;
+    // Never allow Gemini to downgrade a deterministic P1 RULE-001 safety hazard
+    const isDeterministicP1Safety = baseResult.decision.ruleMatched.id === 'RULE-001';
+    const finalPriority = isDeterministicP1Safety
+      ? 'P1'
+      : data.priority || baseResult.decision.priority;
+    const finalCategory = isDeterministicP1Safety
+      ? 'Safety'
+      : data.category || baseResult.decision.category;
+    const finalSlaHours = isDeterministicP1Safety
+      ? Math.min(baseResult.decision.slaHours, data.slaHours || 2)
+      : data.slaHours || baseResult.decision.slaHours;
+    const finalDepartment = isDeterministicP1Safety
+      ? baseResult.decision.department
+      : data.suggestedDepartment || baseResult.decision.department;
     const finalSummary = data.formalSummary || baseResult.parsed.summary;
     const finalTitle = data.title || input.title;
     const finalSignals =
@@ -1147,5 +1345,94 @@ export function getSlaRemainingInfo(slaDeadline, status) {
     percentRemaining: Math.min(100, Math.max(8, Math.round((hoursLeft / 24) * 100))),
     breached: false,
     hoursLeft,
+  };
+}
+
+export function sortIssuesByPriority(issues = []) {
+  const priorityRank = { P1: 1, P2: 2, P3: 3, P4: 4 };
+  const isClosed = (s) => s === 'Resolved' || s === 'Verified';
+
+  return [...issues].sort((a, b) => {
+    // 1) Open / In Progress / Escalated BEFORE Resolved / Verified
+    const closedA = isClosed(a.status) ? 1 : 0;
+    const closedB = isClosed(b.status) ? 1 : 0;
+    if (closedA !== closedB) return closedA - closedB;
+
+    // 2) Priority rank: P1 -> P2 -> P3 -> P4
+    const rankA = priorityRank[a.priority] || 4;
+    const rankB = priorityRank[b.priority] || 4;
+    if (rankA !== rankB) return rankA - rankB;
+
+    // 3) Within same priority: Breached / Escalated first, then smallest remaining SLA time first
+    const slaA = getSlaRemainingInfo(a.slaDeadline, a.status);
+    const slaB = getSlaRemainingInfo(b.slaDeadline, b.status);
+    const urgentA = slaA.breached || a.status === 'Escalated' ? 0 : 1;
+    const urgentB = slaB.breached || b.status === 'Escalated' ? 0 : 1;
+    if (urgentA !== urgentB) return urgentA - urgentB;
+
+    return slaA.hoursLeft - slaB.hoursLeft;
+  });
+}
+
+export function escalateSingleIssue(issue, institutionName = 'MMMUT Gorakhpur — Campus Innovation') {
+  const currentLevel = issue.escalationLevel || 0;
+  const chain = issue.escalationChain || [issue.assignedRole, 'Dean Student Welfare'];
+  const nextLevel = Math.min(chain.length - 1, currentLevel + 1);
+  const nextAuthority = chain[nextLevel] || chain[chain.length - 1];
+
+  const escalationEvent = {
+    timestamp: new Date().toISOString(),
+    from: issue.assignedRole,
+    to: nextAuthority,
+    reason: `Manual authority escalation triggered by ${issue.assignedRole}`,
+  };
+
+  const memo = generateFormalDocument({
+    docType: 'ESCALATION_MEMO',
+    institutionName,
+    ticketId: issue.id,
+    title: issue.title,
+    summary: issue.summary || issue.description,
+    location: issue.location,
+    category: issue.category,
+    priority: issue.priority,
+    ruleMatched: issue.ruleMatched?.id || 'SLA-ESCALATION',
+    toAuthority: nextAuthority,
+    department: issue.department,
+    escalationChain: chain,
+    slaDeadline: issue.slaDeadline,
+    photoDataUrl: issue.photoDataUrl || '',
+    visibleEvidenceSummary: issue.visibleEvidenceSummary || '',
+  });
+
+  const notif = {
+    id: `NOTIF-MAN-ESC-${issue.id}-${Date.now()}`,
+    ticketId: issue.id,
+    channel: 'Authority Escalation',
+    recipient: nextAuthority,
+    message: `ESCALATED: ${issue.id} ("${issue.title}") escalated from ${issue.assignedRole} to ${nextAuthority}. Memo ${memo.id} generated.`,
+    timestamp: new Date().toISOString(),
+    type: 'escalation',
+  };
+
+  const act = {
+    id: `ACT-MAN-ESC-${issue.id}-${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    type: 'escalation',
+    title: `Escalated ${issue.id} -> ${nextAuthority}`,
+    detail: `Authority escalated ticket from ${issue.assignedRole} to ${nextAuthority}. Escalation Memo ${memo.id} issued.`,
+  };
+
+  return {
+    updatedIssue: {
+      ...issue,
+      status: 'Escalated',
+      assignedRole: nextAuthority,
+      escalationLevel: nextLevel,
+      escalationHistory: [...(issue.escalationHistory || []), escalationEvent],
+    },
+    memo,
+    notif,
+    act,
   };
 }

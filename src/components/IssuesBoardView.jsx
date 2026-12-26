@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertOctagon,
+  ArrowUpRight,
   Camera,
   CheckCircle2,
   Clock,
@@ -11,10 +13,12 @@ import {
   ShieldAlert,
   Sparkles,
   ThumbsUp,
+  UserCheck,
   X,
   Zap,
 } from 'lucide-react';
 import {
+  AUTHORITY_ROLES,
   CATEGORIES,
   PRIORITIES,
   STATUSES,
@@ -23,6 +27,8 @@ import {
   generateFormalDocument,
   getAuthorityEmail,
   getSlaRemainingInfo,
+  getZoneCoAlerts,
+  sortIssuesByPriority,
 } from '../lib/agentEngine.js';
 import {
   CategoryBadge,
@@ -34,8 +40,11 @@ import {
 
 export default function IssuesBoardView({
   state,
+  viewAsRole = 'student',
+  onChangeViewAsRole,
   onUpdateStatus,
   onVerifyFix,
+  onEscalateNow,
   onUpvoteIssue,
   onOpenDocument,
 }) {
@@ -43,10 +52,55 @@ export default function IssuesBoardView({
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [priorityFilter, setPriorityFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
+  const [sortBy, setSortBy] = useState('priority'); // 'priority' | 'newest' | 'upvotes'
   const [selectedIssueId, setSelectedIssueId] = useState(null);
 
-  const filteredIssues = useMemo(() => {
+  const isAuthorityMode = viewAsRole !== 'student';
+
+  const getEffectiveCcRoles = (issue) => {
+    if (Array.isArray(issue.ccRoles) && issue.ccRoles.length > 0) {
+      return issue.ccRoles;
+    }
+    return getZoneCoAlerts({
+      title: issue.title,
+      description: issue.description,
+      location: issue.location,
+      category: issue.category,
+      priority: issue.priority,
+    }).ccRoles;
+  };
+
+  const authorityScopedIssues = useMemo(() => {
+    if (viewAsRole === 'student' || viewAsRole === 'all_authorities') {
+      return state.issues;
+    }
     return state.issues.filter((issue) => {
+      if (issue.assignedRole === viewAsRole) return true;
+      const cc = getEffectiveCcRoles(issue);
+      return cc.includes(viewAsRole);
+    });
+  }, [state.issues, viewAsRole]);
+
+  const authorityStats = useMemo(() => {
+    const active = authorityScopedIssues.filter(
+      (i) => i.status !== 'Resolved' && i.status !== 'Verified'
+    );
+    const p1OrZone = active.filter(
+      (i) => i.priority === 'P1' || getEffectiveCcRoles(i).includes(viewAsRole)
+    );
+    const breached = active.filter(
+      (i) => getSlaRemainingInfo(i.slaDeadline, i.status).breached
+    );
+    return {
+      assignedTotal: authorityScopedIssues.length,
+      criticalOrZone: p1OrZone.length,
+      breached: breached.length,
+      pendingAction: active.length,
+    };
+  }, [authorityScopedIssues, viewAsRole]);
+
+  const filteredIssues = useMemo(() => {
+    const base = authorityScopedIssues.filter((issue) => {
       if (categoryFilter !== 'All' && issue.category !== categoryFilter) return false;
       if (priorityFilter !== 'All' && issue.priority !== priorityFilter) return false;
       if (statusFilter !== 'All' && issue.status !== statusFilter) return false;
@@ -57,7 +111,17 @@ export default function IssuesBoardView({
       }
       return true;
     });
-  }, [state.issues, categoryFilter, priorityFilter, statusFilter, searchQuery]);
+
+    if (sortBy === 'newest') {
+      return [...base].sort(
+        (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      );
+    }
+    if (sortBy === 'upvotes') {
+      return [...base].sort((a, b) => (b.upvotes || 0) - (a.upvotes || 0));
+    }
+    return sortIssuesByPriority(base);
+  }, [authorityScopedIssues, categoryFilter, priorityFilter, statusFilter, searchQuery, sortBy]);
 
   const selectedIssue = useMemo(
     () => state.issues.find((i) => i.id === selectedIssueId) || null,
@@ -98,10 +162,71 @@ export default function IssuesBoardView({
 
   return (
     <div className="space-y-5">
-      {/* Filters Bar */}
+      {/* Authority Action Dashboard Banner when viewing as an Authority */}
+      {isAuthorityMode && (
+        <div className="rounded-2xl border border-amber-500/40 bg-gradient-to-r from-slate-900 via-[#0f172a] to-amber-950/25 p-5 shadow-xl">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                <UserCheck className="h-5 w-5" />
+              </span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                    Authority Action Dashboard
+                  </span>
+                </div>
+                <h2 className="mt-1 text-base font-extrabold text-slate-100">
+                  Authority Portal — Viewing as{' '}
+                  <span className="text-teal-300">
+                    {AUTHORITY_ROLES.find((r) => r.id === viewAsRole)?.label || viewAsRole}
+                  </span>
+                </h2>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onChangeViewAsRole?.('student')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:border-teal-500/50 hover:text-teal-300"
+            >
+              Switch back to Student View
+            </button>
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+              <span className="text-[11px] text-slate-400">Assigned to Me</span>
+              <p className="mt-1 text-xl font-extrabold text-slate-100">
+                {authorityStats.assignedTotal}
+              </p>
+            </div>
+            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3">
+              <span className="text-[11px] text-rose-200">Critical P1 / Zone Alerts</span>
+              <p className="mt-1 text-xl font-extrabold text-rose-300">
+                {authorityStats.criticalOrZone}
+              </p>
+            </div>
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
+              <span className="text-[11px] text-amber-200">SLA Breached</span>
+              <p className="mt-1 text-xl font-extrabold text-amber-300">
+                {authorityStats.breached}
+              </p>
+            </div>
+            <div className="rounded-xl border border-teal-500/30 bg-teal-500/10 p-3">
+              <span className="text-[11px] text-teal-200">Pending Action</span>
+              <p className="mt-1 text-xl font-extrabold text-teal-300">
+                {authorityStats.pendingAction}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Filters + Role Switcher + Sort Bar */}
       <div className="rounded-2xl border border-slate-800 bg-[#0f172a] p-4">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative flex-1 min-w-[220px]">
+          <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
             <input
               type="text"
@@ -113,7 +238,23 @@ export default function IssuesBoardView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Filter className="h-4 w-4 text-slate-500" />
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-slate-950 px-2.5 py-1.5">
+              <UserCheck className="h-3.5 w-3.5 text-amber-400" />
+              <span className="text-[11px] font-semibold text-slate-400">View As:</span>
+              <select
+                value={viewAsRole}
+                onChange={(e) => onChangeViewAsRole?.(e.target.value)}
+                className="bg-transparent text-xs font-semibold text-amber-200 focus:outline-none"
+              >
+                {AUTHORITY_ROLES.map((r) => (
+                  <option key={r.id} value={r.id} className="bg-slate-950 text-slate-100">
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <Filter className="h-4 w-4 text-slate-500 hidden sm:block" />
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
@@ -152,6 +293,16 @@ export default function IssuesBoardView({
                 </option>
               ))}
             </select>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="rounded-xl border border-teal-500/35 bg-slate-950 px-3 py-2 text-xs font-semibold text-teal-300 focus:border-teal-500 focus:outline-none"
+            >
+              <option value="priority">Sort: Priority &amp; Urgency (Default)</option>
+              <option value="newest">Sort: Newest First</option>
+              <option value="upvotes">Sort: Most Upvoted</option>
+            </select>
           </div>
         </div>
       </div>
@@ -160,17 +311,35 @@ export default function IssuesBoardView({
       <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
         {filteredIssues.map((issue) => {
           const sla = getSlaRemainingInfo(issue.slaDeadline, issue.status);
+          const ccRoles = getEffectiveCcRoles(issue);
+          const isZoneAlertCc =
+            isAuthorityMode &&
+            viewAsRole !== 'all_authorities' &&
+            issue.assignedRole !== viewAsRole &&
+            ccRoles.includes(viewAsRole);
+          const isClosed = issue.status === 'Resolved' || issue.status === 'Verified';
+
           return (
             <div
               key={issue.id}
               onClick={() => setSelectedIssueId(issue.id)}
-              className="group cursor-pointer rounded-2xl border border-slate-800 bg-[#0f172a] p-4 transition hover:border-teal-500/50 hover:bg-slate-900"
+              className={`group cursor-pointer rounded-2xl border p-4 transition hover:bg-slate-900 ${
+                isZoneAlertCc || (issue.priority === 'P1' && !isClosed)
+                  ? 'border-rose-500/45 bg-[#131320] hover:border-rose-400/70'
+                  : 'border-slate-800 bg-[#0f172a] hover:border-teal-500/50'
+              }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-xs font-bold text-teal-400">{issue.id}</span>
                   <PriorityBadge priority={issue.priority} />
                   <CategoryBadge category={issue.category} />
+                  {isZoneAlertCc && (
+                    <span className="inline-flex items-center gap-1 rounded border border-rose-500/50 bg-rose-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-rose-200">
+                      <AlertOctagon className="h-3 w-3" />
+                      URGENT ZONE ALERT (CC)
+                    </span>
+                  )}
                   {issue.isDemo && <DemoBadge />}
                   {issue.triageMs && (
                     <span className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-teal-300">
@@ -211,9 +380,16 @@ export default function IssuesBoardView({
                 <span>
                   Location: <strong className="text-slate-200">{issue.location}</strong>
                 </span>
-                <span>
-                  Owner: <strong className="text-slate-200">{issue.assignedRole}</strong>
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>
+                    Owner: <strong className="text-slate-200">{issue.assignedRole}</strong>
+                  </span>
+                  {ccRoles.length > 0 && (
+                    <span className="rounded bg-rose-500/10 border border-rose-500/30 px-1.5 py-0.5 text-[10px] text-rose-200">
+                      CC: {ccRoles.join(', ')}
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* SLA Progress Bar */}
@@ -224,7 +400,7 @@ export default function IssuesBoardView({
                     className={`font-mono font-medium ${
                       sla.breached
                         ? 'text-rose-400'
-                        : issue.status === 'Resolved' || issue.status === 'Verified'
+                        : isClosed
                         ? 'text-emerald-400'
                         : 'text-teal-300'
                     }`}
@@ -237,7 +413,7 @@ export default function IssuesBoardView({
                     className={`h-full rounded-full ${
                       sla.breached
                         ? 'bg-rose-500 w-full'
-                        : issue.status === 'Resolved' || issue.status === 'Verified'
+                        : isClosed
                         ? 'bg-emerald-500'
                         : 'bg-teal-500'
                     }`}
@@ -246,19 +422,78 @@ export default function IssuesBoardView({
                 </div>
               </div>
 
-              <div className="mt-3 flex items-center justify-between border-t border-slate-800/80 pt-2.5">
-                <div className="flex items-center gap-2">
+              {/* Authority Action Bar (when in Authority Mode) */}
+              {isAuthorityMode && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-800/80 pt-2.5">
+                  {(issue.status === 'Open' || issue.status === 'Escalated') && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onUpdateStatus(issue.id, 'In Progress');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+                    >
+                      <Clock className="h-3 w-3" />
+                      Acknowledge / In Progress
+                    </button>
+                  )}
+                  {!isClosed && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onUpdateStatus(issue.id, 'Resolved');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                    >
+                      <CheckCircle2 className="h-3 w-3" />
+                      Mark Resolved
+                    </button>
+                  )}
+                  {!isClosed && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onEscalateNow?.(issue.id);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/25"
+                    >
+                      <ShieldAlert className="h-3 w-3" />
+                      Escalate Now
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      onUpvoteIssue(issue.id);
+                      handleGenerateDocForIssue(issue);
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-teal-500/50 hover:text-teal-300"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-teal-500/50"
                   >
-                    <ThumbsUp className="h-3 w-3" />
-                    {issue.upvotes}
+                    <FileText className="h-3 w-3 text-teal-400" />
+                    Open Memo
                   </button>
+                </div>
+              )}
+
+              {/* Bottom Utility Bar */}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {!isAuthorityMode && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onUpvoteIssue(issue.id);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-teal-500/50 hover:text-teal-300"
+                    >
+                      <ThumbsUp className="h-3 w-3" />
+                      {issue.upvotes}
+                    </button>
+                  )}
                   <a
                     href={buildIssueMailtoHref({
                       toEmail: getAuthorityEmail(issue.assignedRole, issue.category),
@@ -315,8 +550,21 @@ export default function IssuesBoardView({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
-                  {issue.status === 'Resolved' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {!isAuthorityMode && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onChangeViewAsRole?.(issue.assignedRole);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20"
+                    >
+                      Preview as {issue.assignedRole}
+                      <ArrowUpRight className="h-3 w-3" />
+                    </button>
+                  )}
+                  {!isAuthorityMode && issue.status === 'Resolved' && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -339,7 +587,9 @@ export default function IssuesBoardView({
 
       {filteredIssues.length === 0 && (
         <div className="rounded-2xl border border-dashed border-slate-800 bg-[#0f172a] p-10 text-center text-sm text-slate-400">
-          No issues match your current filters.
+          {isAuthorityMode
+            ? `No tickets currently assigned or CC'd to ${viewAsRole} matching your filters.`
+            : 'No issues match your current filters.'}
         </div>
       )}
 
@@ -452,6 +702,16 @@ export default function IssuesBoardView({
                     Mark Resolved
                   </button>
                 )}
+                {selectedIssue.status !== 'Resolved' && selectedIssue.status !== 'Verified' && (
+                  <button
+                    type="button"
+                    onClick={() => onEscalateNow?.(selectedIssue.id)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+                  >
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                    Escalate Now
+                  </button>
+                )}
                 {selectedIssue.status !== 'Verified' && (
                   <button
                     type="button"
@@ -472,7 +732,7 @@ export default function IssuesBoardView({
                 </button>
               </div>
 
-              {/* Lightweight Email Alert (Draft via Mail App) */}
+              {/* Lightweight Email Alert (Draft via Mail App + Gmail Web) */}
               <div className="flex flex-col gap-2 rounded-xl border border-sky-500/30 bg-sky-500/5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-1 flex-col gap-1">
                   <label className="text-[11px] font-semibold text-slate-300">
