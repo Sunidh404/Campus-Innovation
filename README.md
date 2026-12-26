@@ -1,8 +1,9 @@
 # Campus Innovation — Agentic AI Campus Issue Resolution, Workflow Automation & Civic Engagement Platform
 
-> **Repository:** https://github.com/Sunidh404/campus-innovation
-> **Team:** Prompt Paradox | **Leader:** Ishita Sharma
-> **Tracks Covered:** Track 01 (Campus Innovation) · Track 02 (Automation) · Track 03 (Gamification)
+> *Live Demo:* https://campus-innovation-theta.vercel.app
+> *Repository:* https://github.com/Sunidh404/Campus-Innovation
+> *Team:* Prompt Paradox | *Leader:* Ishita Sharma
+> *Tracks Covered:* Track 01 (Campus Innovation) • Track 02 (Automation) • Track 03 (Gamification)
 
 ---
 
