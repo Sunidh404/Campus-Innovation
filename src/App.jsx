@@ -7,15 +7,17 @@ import {
   Cpu,
   Flame,
   LayoutDashboard,
+  Layers,
   Menu,
   PlusCircle,
   RotateCcw,
   ShieldCheck,
   Sparkles,
   X,
+  Zap,
 } from 'lucide-react';
 import { createSeedState, getLevelInfo } from './data/seedData.js';
-import { simulateSlaAdvance } from './lib/agentEngine.js';
+import { checkAiEngineStatus, simulateSlaAdvance } from './lib/agentEngine.js';
 import OverviewDashboard from './components/OverviewDashboard.jsx';
 import SubmitIssueView from './components/SubmitIssueView.jsx';
 import IssuesBoardView from './components/IssuesBoardView.jsx';
@@ -42,7 +44,7 @@ function loadInitialState() {
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Overview Dashboard', sub: 'Transparency & SLA', icon: LayoutDashboard },
-  { id: 'submit', label: 'Submit Issue (AI)', sub: '5-Step Agentic Intake', icon: PlusCircle },
+  { id: 'submit', label: '10-Sec Quick Report', sub: 'Photo Vision & Voice AI', icon: PlusCircle },
   { id: 'issues', label: 'Issues & Escalations', sub: 'Triage & Verification', icon: ClipboardList },
   { id: 'resources', label: 'Smart Rooms & Labs', sub: 'Clash-Free Booking', icon: Building2 },
   { id: 'automation', label: 'Automation & Rules Lab', sub: 'Track 02 Showcase', icon: Cpu },
@@ -52,6 +54,8 @@ const NAV_ITEMS = [
 export default function App() {
   const [state, setState] = useState(loadInitialState);
   const [activeTab, setActiveTab] = useState('overview');
+  const [simpleView, setSimpleView] = useState(false);
+  const [aiStatus, setAiStatus] = useState('deterministic'); // 'gemini' | 'deterministic'
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [prefillScenario, setPrefillScenario] = useState(null);
   const [modalDoc, setModalDoc] = useState(null);
@@ -59,10 +63,34 @@ export default function App() {
   const [lastSimMessage, setLastSimMessage] = useState('');
 
   useEffect(() => {
+    checkAiEngineStatus().then((status) => {
+      if (status?.mode === 'gemini') {
+        setAiStatus('gemini');
+      } else {
+        setAiStatus('deterministic');
+      }
+    });
+  }, []);
+
+  useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Ignore storage quota errors
+      // Quota guard: strip large photo attachments from older tickets before retrying
+      try {
+        const trimmed = {
+          ...state,
+          issues: state.issues.map((issue, idx) =>
+            idx > 2 && issue.photoDataUrl ? { ...issue, photoDataUrl: '' } : issue
+          ),
+          documents: state.documents.map((doc, idx) =>
+            idx > 2 && doc.photoDataUrl ? { ...doc, photoDataUrl: '' } : doc
+          ),
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+      } catch {
+        // Ignore if storage completely unavailable
+      }
     }
   }, [state]);
 
@@ -143,6 +171,13 @@ export default function App() {
       sentiment: triageResult.parsed.sentiment,
       urgencySignals: triageResult.parsed.urgencySignals,
       engineMode: triageResult.engineMode,
+      mode: triageResult.mode || 'deterministic',
+      triageMs: triageResult.triageMs || 1,
+      confidence: triageResult.confidence || 88,
+      hazardDetected: Boolean(triageResult.hazardDetected),
+      visibleEvidenceSummary: triageResult.visibleEvidenceSummary || '',
+      aiReasoning: triageResult.aiReasoning || '',
+      photoDataUrl: formInput.photoDataUrl || triageResult.photoDataUrl || '',
       ruleMatched: triageResult.decision.ruleMatched,
       reasoningTrace: triageResult.decision.reasoningTrace,
       escalationHistory: [],
@@ -372,8 +407,9 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#090d16] text-slate-100 flex">
-      {/* Desktop Sidebar */}
-      <aside className="no-print hidden lg:flex lg:w-72 lg:flex-col lg:fixed lg:inset-y-0 border-r border-slate-800/90 bg-[#0b1120]">
+      {/* Desktop Sidebar (hidden in Simple View) */}
+      {!simpleView && (
+        <aside className="no-print hidden lg:flex lg:w-72 lg:flex-col lg:fixed lg:inset-y-0 border-r border-slate-800/90 bg-[#0b1120]">
         <div className="flex items-center gap-3 border-b border-slate-800/90 px-5 py-4">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-500 text-slate-950 shadow-lg shadow-teal-500/20">
             <Bot className="h-5 w-5" />
@@ -452,6 +488,7 @@ export default function App() {
           </button>
         </div>
       </aside>
+      )}
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
@@ -507,21 +544,23 @@ export default function App() {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 lg:pl-72 flex flex-col min-w-0">
+      <div className={`flex-1 ${simpleView ? '' : 'lg:pl-72'} flex flex-col min-w-0`}>
         {/* Top Bar */}
         <header className="no-print sticky top-0 z-30 border-b border-slate-800/80 bg-[#090d16]/90 px-4 py-3.5 backdrop-blur-md sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden rounded-lg border border-slate-800 bg-slate-900 p-2 text-slate-300"
-              >
-                <Menu className="h-4 w-4" />
-              </button>
+              {!simpleView && (
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(true)}
+                  className="lg:hidden rounded-lg border border-slate-800 bg-slate-900 p-2 text-slate-300"
+                >
+                  <Menu className="h-4 w-4" />
+                </button>
+              )}
               <div>
                 <h1 className="text-base font-extrabold text-slate-100 sm:text-lg">
-                  {currentNav.label}
+                  {simpleView ? '10-Sec Quick Report' : currentNav.label}
                 </h1>
                 <p className="text-[11px] text-slate-400 truncate max-w-md">
                   {state.institutionName}
@@ -529,76 +568,146 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5">
-              <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Zero-Failure Hybrid Engine
-              </span>
-              <button
-                type="button"
-                onClick={() => setActiveTab('submit')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-teal-400"
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Live AI Status Badge */}
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
+                  aiStatus === 'gemini'
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                    : 'border-amber-500/35 bg-amber-500/10 text-amber-200'
+                }`}
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                Report Issue
-              </button>
+                {aiStatus === 'gemini' ? (
+                  <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <ShieldCheck className="h-3.5 w-3.5 text-amber-400" />
+                )}
+                {aiStatus === 'gemini' ? 'AI Vision Active' : 'Smart Rule Fallback'}
+              </span>
+
+              {/* Simple View / Full Dashboard Toggle */}
+              <div className="inline-flex rounded-xl border border-slate-800 bg-slate-900 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSimpleView(true);
+                    setActiveTab('submit');
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold transition ${
+                    simpleView
+                      ? 'bg-teal-500 text-slate-950'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Zap className="h-3 w-3" />
+                  Simple View
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSimpleView(false)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold transition ${
+                    !simpleView
+                      ? 'bg-slate-800 text-teal-300'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Layers className="h-3 w-3" />
+                  Full Dashboard
+                </button>
+              </div>
+
+              {!simpleView && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('submit')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-teal-400"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Quick Report (10s)
+                </button>
+              )}
             </div>
           </div>
         </header>
 
         {/* Page Body */}
         <main className="no-print flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
-          {activeTab === 'overview' && (
-            <OverviewDashboard
-              state={state}
-              onSimulateSla={handleSimulateSla}
-              onLaunchScenario={handleLaunchScenario}
-              onNavigate={setActiveTab}
-              lastSimMessage={lastSimMessage}
-            />
-          )}
+          {simpleView ? (
+            <div className="space-y-6">
+              <SubmitIssueView
+                state={state}
+                simpleView={true}
+                prefillScenario={prefillScenario}
+                onClearPrefill={() => setPrefillScenario(null)}
+                onCreateIssue={handleCreateIssue}
+                onUpvoteDuplicate={handleUpvoteDuplicate}
+                onUpdateInstitution={handleUpdateInstitution}
+                onAiStatusUpdate={setAiStatus}
+                onNotify={showToast}
+                onNavigate={(tab) => {
+                  setSimpleView(false);
+                  setActiveTab(tab);
+                }}
+              />
+            </div>
+          ) : (
+            <>
+              {activeTab === 'overview' && (
+                <OverviewDashboard
+                  state={state}
+                  onSimulateSla={handleSimulateSla}
+                  onLaunchScenario={handleLaunchScenario}
+                  onNavigate={setActiveTab}
+                  lastSimMessage={lastSimMessage}
+                />
+              )}
 
-          {activeTab === 'submit' && (
-            <SubmitIssueView
-              state={state}
-              prefillScenario={prefillScenario}
-              onClearPrefill={() => setPrefillScenario(null)}
-              onCreateIssue={handleCreateIssue}
-              onUpvoteDuplicate={handleUpvoteDuplicate}
-              onUpdateInstitution={handleUpdateInstitution}
-              onNavigate={setActiveTab}
-            />
-          )}
+              {activeTab === 'submit' && (
+                <SubmitIssueView
+                  state={state}
+                  simpleView={false}
+                  prefillScenario={prefillScenario}
+                  onClearPrefill={() => setPrefillScenario(null)}
+                  onCreateIssue={handleCreateIssue}
+                  onUpvoteDuplicate={handleUpvoteDuplicate}
+                  onUpdateInstitution={handleUpdateInstitution}
+                  onAiStatusUpdate={setAiStatus}
+                  onNotify={showToast}
+                  onNavigate={setActiveTab}
+                />
+              )}
 
-          {activeTab === 'issues' && (
-            <IssuesBoardView
-              state={state}
-              onUpdateStatus={handleUpdateIssueStatus}
-              onVerifyFix={handleVerifyFix}
-              onUpvoteIssue={handleUpvoteIssue}
-              onOpenDocument={setModalDoc}
-            />
-          )}
+              {activeTab === 'issues' && (
+                <IssuesBoardView
+                  state={state}
+                  onUpdateStatus={handleUpdateIssueStatus}
+                  onVerifyFix={handleVerifyFix}
+                  onUpvoteIssue={handleUpvoteIssue}
+                  onOpenDocument={setModalDoc}
+                />
+              )}
 
-          {activeTab === 'resources' && (
-            <ResourcesView
-              state={state}
-              onCreateBooking={handleCreateBooking}
-              onReleaseBooking={handleReleaseBooking}
-              onOpenDocument={setModalDoc}
-            />
-          )}
+              {activeTab === 'resources' && (
+                <ResourcesView
+                  state={state}
+                  onCreateBooking={handleCreateBooking}
+                  onReleaseBooking={handleReleaseBooking}
+                  onOpenDocument={setModalDoc}
+                />
+              )}
 
-          {activeTab === 'automation' && (
-            <AutomationLabView
-              state={state}
-              onUpdateRule={handleUpdateRule}
-              onOpenDocument={setModalDoc}
-            />
-          )}
+              {activeTab === 'automation' && (
+                <AutomationLabView
+                  state={state}
+                  onUpdateRule={handleUpdateRule}
+                  onOpenDocument={setModalDoc}
+                />
+              )}
 
-          {activeTab === 'leaderboard' && (
-            <LeaderboardView state={state} onClaimQuest={handleClaimQuest} />
+              {activeTab === 'leaderboard' && (
+                <LeaderboardView state={state} onClaimQuest={handleClaimQuest} />
+              )}
+            </>
           )}
         </main>
       </div>

@@ -6,9 +6,11 @@ import {
   Award,
   Bell,
   Building2,
+  Camera,
   Clock,
   FastForward,
   Flame,
+  MapPin,
   ShieldCheck,
   Sparkles,
   Zap,
@@ -24,7 +26,7 @@ import {
   YAxis,
 } from 'recharts';
 import { CATEGORIES, getSlaRemainingInfo } from '../lib/agentEngine.js';
-import { getLevelInfo, SAMPLE_SCENARIOS } from '../data/seedData.js';
+import { getLevelInfo, QUICK_LOCATION_CHIPS, SAMPLE_SCENARIOS } from '../data/seedData.js';
 
 const CATEGORY_COLORS = {
   Safety: '#f43f5e',
@@ -81,8 +83,69 @@ export default function OverviewDashboard({
   }
   const departmentData = Object.values(deptMap);
 
+  const [quickNote, setQuickNote] = React.useState('');
+  const [quickLoc, setQuickLoc] = React.useState('Hostel');
+
   return (
     <div className="space-y-6">
+      {/* Default Hero Card: 10-Sec Quick Report */}
+      <div className="rounded-2xl border border-teal-500/40 bg-gradient-to-r from-[#0f172a] via-slate-900 to-teal-950/40 p-5 shadow-xl">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-teal-300">
+              <Zap className="h-3 w-3" /> 10-Sec Quick Report
+            </span>
+            <h2 className="text-lg font-extrabold text-slate-100">
+              Spot a campus hazard, mess issue, or lab fault?
+            </h2>
+            <p className="text-xs text-slate-400">
+              Tap a location chip, snap a photo or speak — Gemini Vision &amp; SLA rules route it in seconds.
+            </p>
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {QUICK_LOCATION_CHIPS.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => setQuickLoc(chip)}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                    quickLoc === chip
+                      ? 'border-teal-400 bg-teal-500/20 text-teal-200'
+                      : 'border-slate-700 bg-slate-900/90 text-slate-300 hover:border-teal-500/50'
+                  }`}
+                >
+                  <MapPin className="h-3 w-3 text-teal-400" />
+                  {chip}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex w-full flex-col gap-2 sm:flex-row lg:max-w-md">
+            <input
+              type="text"
+              value={quickNote}
+              onChange={(e) => setQuickNote(e.target.value)}
+              placeholder={`Describe issue at ${quickLoc}...`}
+              className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-500 focus:border-teal-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() =>
+                onLaunchScenario({
+                  title: quickNote.trim() || '',
+                  description: quickNote.trim() || '',
+                  location: quickLoc,
+                })
+              }
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-500 px-4 py-2.5 text-xs font-bold text-slate-950 transition hover:bg-teal-400 shrink-0"
+            >
+              <Camera className="h-4 w-4" />
+              Snap / Report
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* Quick Demo Triggers & Live SLA Clock Simulator */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <div className="xl:col-span-7 rounded-2xl border border-teal-500/30 bg-gradient-to-br from-slate-900 via-[#0f172a] to-teal-950/30 p-5">

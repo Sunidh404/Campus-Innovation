@@ -1,6 +1,15 @@
 import { DEFAULT_RULES, generateFormalDocument } from '../lib/agentEngine.js';
 
-export const DEFAULT_INSTITUTION_NAME = 'National Institute of Technology — Innovation Campus';
+export const DEFAULT_INSTITUTION_NAME = 'MMMUT Gorakhpur — Campus Innovation';
+
+export const QUICK_LOCATION_CHIPS = [
+  'Hostel',
+  'Mess',
+  'Academic Block',
+  'Lab',
+  'Library',
+  'Campus Road',
+];
 
 export const SAMPLE_SCENARIOS = [
   {

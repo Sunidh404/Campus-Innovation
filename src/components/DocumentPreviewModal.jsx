@@ -96,10 +96,22 @@ export function DocumentActions({ doc, institutionName, onUpdateInstitution }) {
         </div>
       </div>
 
-      <div className="print-only-container rounded-xl border border-slate-800 bg-slate-950/90 p-4">
+      <div className="print-only-container space-y-4 rounded-xl border border-slate-800 bg-slate-950/90 p-4">
         <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-slate-200">
           {renderedText}
         </pre>
+        {doc.photoDataUrl && (
+          <div className="border-t border-slate-800 pt-3">
+            <p className="mb-2 font-mono text-[11px] font-bold uppercase tracking-wider text-teal-400">
+              Attached Photographic Evidence
+            </p>
+            <img
+              src={doc.photoDataUrl}
+              alt="Attached complaint photographic evidence"
+              className="max-h-72 rounded-lg border border-slate-700 object-contain"
+            />
+          </div>
+        )}
       </div>
     </div>
   );

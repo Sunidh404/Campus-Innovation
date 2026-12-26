@@ -533,7 +533,7 @@ export function buildDispatchNotifications({ ticketId, title, decision, building
 
 export function generateFormalDocument({
   docType = 'COMPLAINT_LETTER',
-  institutionName = 'National Institute of Technology — Innovation Campus',
+  institutionName = 'MMMUT Gorakhpur — Campus Innovation',
   ticketId = 'CP-2026-000',
   title = '',
   summary = '',
@@ -549,6 +549,8 @@ export function generateFormalDocument({
   reporterName = 'Campus Student Representative',
   reporterMeta = '',
   customBodyOverride = '',
+  visibleEvidenceSummary = '',
+  photoDataUrl = '',
   bookingDetails = null,
 }) {
   const dateStr = new Date().toLocaleString('en-IN', {
@@ -633,6 +635,13 @@ export function generateFormalDocument({
     ``,
     `Detailed Intake Summary:`,
     `${summary}`,
+    ...(photoDataUrl || (visibleEvidenceSummary && !visibleEvidenceSummary.startsWith('No photo'))
+      ? [
+          ``,
+          `Visual Evidence Attached:`,
+          `${visibleEvidenceSummary || 'Photo evidence attached with ticket (see image below).'}`,
+        ]
+      : []),
     ``,
     `2. REQUESTED ADMINISTRATIVE ACTION:`,
     `${actionLine}`,
@@ -652,11 +661,14 @@ export function generateFormalDocument({
     createdAt: new Date().toISOString(),
     toAuthority,
     subject: `[${priority}] ${title}`,
+    photoDataUrl: photoDataUrl || '',
+    visibleEvidenceSummary: visibleEvidenceSummary || '',
     bodyText,
   };
 }
 
-export function runDeterministicPipeline(input, existingIssues = [], rules = DEFAULT_RULES, institutionName) {
+export function runDeterministicPipeline(input, existingIssues = [], rules = DEFAULT_RULES, institutionName = 'MMMUT Gorakhpur — Campus Innovation') {
+  const startMs = performance.now ? performance.now() : Date.now();
   const parsed = parseIntake(input);
   const effectiveLocation = input.location?.trim() || parsed.building;
   const duplicate = detectDuplicates(
@@ -668,6 +680,10 @@ export function runDeterministicPipeline(input, existingIssues = [], rules = DEF
     rules
   );
   const draftTicketId = input.ticketId || `CP-2026-${Math.floor(100 + Math.random() * 899)}`;
+  const hasPhoto = Boolean(input.photoDataUrl);
+  const evidenceText =
+    input.visibleEvidenceSummary ||
+    (hasPhoto ? 'Campus photo attached by student reporter.' : 'No photo attached — text-based triage.');
 
   const document = generateFormalDocument({
     docType: 'COMPLAINT_LETTER',
@@ -685,6 +701,8 @@ export function runDeterministicPipeline(input, existingIssues = [], rules = DEF
     slaDeadline: decision.slaDeadline,
     reporterName: input.reporterName || 'Student Reporter',
     reporterMeta: [input.reporterBranch, input.reporterHostel].filter(Boolean).join(', '),
+    photoDataUrl: input.photoDataUrl || '',
+    visibleEvidenceSummary: evidenceText,
   });
 
   const notifications = buildDispatchNotifications({
@@ -695,9 +713,18 @@ export function runDeterministicPipeline(input, existingIssues = [], rules = DEF
     reporterName: input.reporterName,
   });
 
+  const elapsedMs = Math.max(1, Math.round((performance.now ? performance.now() : Date.now()) - startMs));
+
   return {
     ticketId: draftTicketId,
     engineMode: 'Deterministic Rule Engine',
+    mode: 'deterministic',
+    triageMs: elapsedMs,
+    confidence: 88,
+    hazardDetected: decision.priority === 'P1',
+    visibleEvidenceSummary: evidenceText,
+    aiReasoning: decision.reasoningTrace[1] || decision.reasoningTrace[0],
+    photoDataUrl: input.photoDataUrl || '',
     parsed: { ...parsed, building: effectiveLocation },
     duplicate,
     decision,
@@ -706,17 +733,88 @@ export function runDeterministicPipeline(input, existingIssues = [], rules = DEF
   };
 }
 
+export async function checkAiEngineStatus() {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await fetch('/api/triage', { method: 'GET', signal: controller.signal });
+    clearTimeout(timeoutId);
+    if (!res.ok) return { aiConfigured: false, mode: 'deterministic' };
+    const data = await res.json();
+    return {
+      aiConfigured: Boolean(data?.aiConfigured),
+      mode: data?.aiConfigured ? 'gemini' : 'deterministic',
+      model: data?.model || null,
+    };
+  } catch {
+    clearTimeout(timeoutId);
+    return { aiConfigured: false, mode: 'deterministic' };
+  }
+}
+
+export async function analyzePhotoWithAI({
+  imageBase64,
+  imageMimeType = 'image/jpeg',
+  location = '',
+  description = '',
+  institutionName = 'MMMUT Gorakhpur — Campus Innovation',
+}) {
+  const startMs = Date.now();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+  try {
+    const response = await fetch('/api/triage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        analyzeOnly: true,
+        imageBase64,
+        imageMimeType,
+        location,
+        description,
+        institutionName,
+      }),
+    });
+    clearTimeout(timeoutId);
+
+    if (response.ok) {
+      const data = await response.json();
+      if (data?.ok && data?.mode === 'gemini') {
+        return data;
+      }
+      return {
+        ok: false,
+        mode: 'deterministic',
+        fallbackReason: data?.fallbackReason || 'Gemini Vision key not configured on server',
+        triageMs: data?.triageMs || Date.now() - startMs,
+      };
+    }
+  } catch {
+    clearTimeout(timeoutId);
+  }
+
+  return {
+    ok: false,
+    mode: 'deterministic',
+    fallbackReason: 'Vision API unavailable locally; using Smart Rule Fallback',
+    triageMs: Date.now() - startMs,
+  };
+}
+
 export async function runHybridTriage(
   input,
   existingIssues = [],
   rules = DEFAULT_RULES,
-  institutionName = 'National Institute of Technology — Innovation Campus'
+  institutionName = 'MMMUT Gorakhpur — Campus Innovation'
 ) {
+  const startMs = Date.now();
   // Always compute deterministic pipeline first (fast, offline-safe, zero-failure)
   const baseResult = runDeterministicPipeline(input, existingIssues, rules, institutionName);
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 6000);
+  const timeoutId = setTimeout(() => controller.abort(), 8500);
 
   try {
     const response = await fetch('/api/triage', {
@@ -728,6 +826,8 @@ export async function runHybridTriage(
         description: input.description,
         location: baseResult.parsed.building,
         institutionName,
+        imageBase64: input.imageBase64 || '',
+        imageMimeType: input.imageMimeType || 'image/jpeg',
         deterministicContext: {
           category: baseResult.decision.category,
           priority: baseResult.decision.priority,
@@ -741,38 +841,51 @@ export async function runHybridTriage(
     clearTimeout(timeoutId);
 
     if (!response.ok) {
-      return baseResult;
+      return {
+        ...baseResult,
+        fallbackReason: `API HTTP ${response.status}`,
+      };
     }
 
     const data = await response.json();
-    if (!data?.ok || !data?.enhancement) {
-      return baseResult;
+    if (!data?.ok || data?.mode !== 'gemini') {
+      return {
+        ...baseResult,
+        fallbackReason: data?.fallbackReason || 'Deterministic rule engine active',
+      };
     }
 
-    const enh = data.enhancement;
-    const enhancedSummary = enh.summary || baseResult.parsed.summary;
-    const enhancedSentiment = enh.sentiment || baseResult.parsed.sentiment;
-    const enhancedSignals =
-      Array.isArray(enh.urgencySignals) && enh.urgencySignals.length > 0
-        ? Array.from(new Set([...baseResult.parsed.urgencySignals, ...enh.urgencySignals]))
+    const finalPriority = data.priority || baseResult.decision.priority;
+    const finalCategory = data.category || baseResult.decision.category;
+    const finalSlaHours = data.slaHours || baseResult.decision.slaHours;
+    const finalDepartment = data.suggestedDepartment || baseResult.decision.department;
+    const finalSummary = data.formalSummary || baseResult.parsed.summary;
+    const finalTitle = data.title || input.title;
+    const finalSignals =
+      Array.isArray(data.urgencySignals) && data.urgencySignals.length > 0
+        ? Array.from(new Set([...baseResult.parsed.urgencySignals, ...data.urgencySignals]))
         : baseResult.parsed.urgencySignals;
+
+    const slaDeadline = new Date(Date.now() + finalSlaHours * 60 * 60 * 1000).toISOString();
 
     const enhancedDocument = generateFormalDocument({
       docType: 'COMPLAINT_LETTER',
       institutionName,
       ticketId: baseResult.ticketId,
-      title: input.title,
-      summary: enhancedSummary,
+      title: finalTitle,
+      summary: finalSummary,
       location: baseResult.parsed.building,
-      category: baseResult.decision.category,
-      priority: baseResult.decision.priority,
+      category: finalCategory,
+      priority: finalPriority,
       ruleMatched: `${baseResult.decision.ruleMatched.id} (${baseResult.decision.ruleMatched.name})`,
       toAuthority: baseResult.decision.assignedRole,
-      department: baseResult.decision.department,
+      department: finalDepartment,
       escalationChain: baseResult.decision.escalationChain,
-      slaDeadline: baseResult.decision.slaDeadline,
-      requestedAction: enh.requestedAction || '',
-      customBodyOverride: enh.formalLetterParagraph || '',
+      slaDeadline,
+      requestedAction: data.requestedAction || '',
+      customBodyOverride: finalSummary,
+      photoDataUrl: input.photoDataUrl || '',
+      visibleEvidenceSummary: data.visibleEvidenceSummary || '',
       reporterName: input.reporterName || 'Student Reporter',
       reporterMeta: [input.reporterBranch, input.reporterHostel].filter(Boolean).join(', '),
     });
@@ -780,24 +893,39 @@ export async function runHybridTriage(
     return {
       ...baseResult,
       engineMode: 'Hybrid: Gemini + Rules',
+      mode: 'gemini',
+      triageMs: data.triageMs || Date.now() - startMs,
+      confidence: data.confidence || 92,
+      hazardDetected: Boolean(data.hazardDetected),
+      visibleEvidenceSummary: data.visibleEvidenceSummary || baseResult.visibleEvidenceSummary,
+      aiReasoning: data.aiReasoning || 'Multimodal Gemini Flash classification + IF/THEN SLA routing.',
+      suggestedTitle: finalTitle,
       parsed: {
         ...baseResult.parsed,
-        summary: enhancedSummary,
-        sentiment: enhancedSentiment,
-        urgencySignals: enhancedSignals,
+        summary: finalSummary,
+        sentiment: data.sentiment || baseResult.parsed.sentiment,
+        urgencySignals: finalSignals,
       },
       decision: {
         ...baseResult.decision,
+        category: finalCategory,
+        priority: finalPriority,
+        slaHours: finalSlaHours,
+        slaDeadline,
+        department: finalDepartment,
         reasoningTrace: [
           ...baseResult.decision.reasoningTrace,
-          'Gemini 3.5 Flash-Lite enhanced Step 1 semantic intake summary & Step 5 formal memorandum prose.',
+          `Gemini Multimodal (${data.model || 'gemini-2.5-flash'}): ${data.aiReasoning || 'Verified category, priority & visual evidence.'}`,
         ],
       },
       document: enhancedDocument,
     };
   } catch {
     clearTimeout(timeoutId);
-    return baseResult;
+    return {
+      ...baseResult,
+      fallbackReason: 'Network or timeout fallback to deterministic rules',
+    };
   }
 }
 
@@ -860,6 +988,8 @@ export function simulateSlaAdvance(issues, hoursToAdd, institutionName) {
       department: issue.department,
       escalationChain: chain,
       slaDeadline: newDeadlineIso,
+      photoDataUrl: issue.photoDataUrl || '',
+      visibleEvidenceSummary: issue.visibleEvidenceSummary || '',
     });
 
     const notif = {

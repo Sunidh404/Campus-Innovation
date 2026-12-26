@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Camera,
   CheckCircle2,
   Clock,
   FileText,
@@ -9,6 +10,7 @@ import {
   Sparkles,
   ThumbsUp,
   X,
+  Zap,
 } from 'lucide-react';
 import { CATEGORIES, PRIORITIES, STATUSES, generateFormalDocument, getSlaRemainingInfo } from '../lib/agentEngine.js';
 import {
@@ -69,6 +71,8 @@ export default function IssuesBoardView({
       slaDeadline: issue.slaDeadline,
       reporterName: issue.reporterName,
       reporterMeta: [issue.reporterBranch, issue.reporterHostel].filter(Boolean).join(', '),
+      photoDataUrl: issue.photoDataUrl || '',
+      visibleEvidenceSummary: issue.visibleEvidenceSummary || '',
     });
     onOpenDocument(doc);
   };
@@ -149,14 +153,40 @@ export default function IssuesBoardView({
                   <PriorityBadge priority={issue.priority} />
                   <CategoryBadge category={issue.category} />
                   {issue.isDemo && <DemoBadge />}
+                  {issue.triageMs && (
+                    <span className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-teal-300">
+                      <Zap className="h-2.5 w-2.5" />
+                      {issue.triageMs}ms
+                    </span>
+                  )}
                 </div>
                 <StatusBadge status={issue.status} />
               </div>
 
-              <h3 className="mt-2.5 text-sm font-bold text-slate-100 group-hover:text-teal-300 transition">
-                {issue.title}
-              </h3>
-              <p className="mt-1 line-clamp-2 text-xs text-slate-400">{issue.summary || issue.description}</p>
+              <div className="mt-2.5 flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm font-bold text-slate-100 group-hover:text-teal-300 transition">
+                    {issue.title}
+                  </h3>
+                  <p className="mt-1 line-clamp-2 text-xs text-slate-400">
+                    {issue.summary || issue.description}
+                  </p>
+                </div>
+                {issue.photoDataUrl && (
+                  <img
+                    src={issue.photoDataUrl}
+                    alt="Issue evidence thumbnail"
+                    className="h-14 w-14 shrink-0 rounded-lg border border-slate-700 object-cover"
+                  />
+                )}
+              </div>
+
+              {issue.aiReasoning && (
+                <p className="mt-2 line-clamp-1 rounded-lg border border-teal-500/20 bg-teal-500/5 px-2.5 py-1 text-[11px] text-teal-200/90">
+                  <span className="font-semibold text-teal-300">AI: </span>
+                  {issue.aiReasoning}
+                </p>
+              )}
 
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
                 <span>
@@ -173,7 +203,11 @@ export default function IssuesBoardView({
                   <span className="text-slate-400">SLA ({issue.slaHours}h target)</span>
                   <span
                     className={`font-mono font-medium ${
-                      sla.breached ? 'text-rose-400' : issue.status === 'Resolved' || issue.status === 'Verified' ? 'text-emerald-400' : 'text-teal-300'
+                      sla.breached
+                        ? 'text-rose-400'
+                        : issue.status === 'Resolved' || issue.status === 'Verified'
+                        ? 'text-emerald-400'
+                        : 'text-teal-300'
                     }`}
                   >
                     {sla.label}
@@ -209,6 +243,11 @@ export default function IssuesBoardView({
                   {issue.ruleMatched?.id && (
                     <span className="font-mono text-[11px] text-slate-500">
                       {issue.ruleMatched.id}
+                    </span>
+                  )}
+                  {issue.photoDataUrl && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-teal-400">
+                      <Camera className="h-3 w-3" /> Photo
                     </span>
                   )}
                 </div>
@@ -254,6 +293,11 @@ export default function IssuesBoardView({
                   <PriorityBadge priority={selectedIssue.priority} />
                   <StatusBadge status={selectedIssue.status} />
                   {selectedIssue.isDemo && <DemoBadge />}
+                  {selectedIssue.triageMs && (
+                    <span className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-teal-300">
+                      Triage: {selectedIssue.triageMs}ms
+                    </span>
+                  )}
                 </div>
                 <h2 className="mt-2 text-lg font-bold text-slate-100">{selectedIssue.title}</h2>
                 <p className="mt-1 text-xs text-slate-400">
@@ -271,9 +315,37 @@ export default function IssuesBoardView({
             </div>
 
             <div className="mt-5 space-y-5">
+              {/* Attached Photo Visual Evidence */}
+              {selectedIssue.photoDataUrl && (
+                <div className="rounded-xl border border-teal-500/30 bg-slate-950/80 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-teal-400">
+                      <Camera className="h-3.5 w-3.5" />
+                      Visual Evidence Attached
+                    </span>
+                    {selectedIssue.confidence && (
+                      <span className="font-mono text-[11px] text-emerald-300">
+                        {selectedIssue.confidence}% confidence
+                      </span>
+                    )}
+                  </div>
+                  <img
+                    src={selectedIssue.photoDataUrl}
+                    alt="Attached campus issue evidence"
+                    className="max-h-72 w-full rounded-lg border border-slate-800 object-cover"
+                  />
+                  {selectedIssue.visibleEvidenceSummary && (
+                    <p className="text-xs text-slate-300">
+                      <strong className="text-teal-300">Vision Summary: </strong>
+                      {selectedIssue.visibleEvidenceSummary}
+                    </p>
+                  )}
+                </div>
+              )}
+
               {/* Description & Engine */}
               <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-                <div className="mb-2 flex items-center justify-between">
+                <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                     Report Description
                   </span>
@@ -282,6 +354,12 @@ export default function IssuesBoardView({
                 <p className="text-sm text-slate-200 leading-relaxed">
                   {selectedIssue.description}
                 </p>
+                {selectedIssue.aiReasoning && (
+                  <p className="mt-3 rounded-lg border border-teal-500/25 bg-teal-500/5 p-2.5 text-xs text-teal-200">
+                    <strong>AI Reasoning: </strong>
+                    {selectedIssue.aiReasoning}
+                  </p>
+                )}
               </div>
 
               {/* Action Controls */}
