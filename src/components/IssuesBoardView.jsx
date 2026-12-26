@@ -3,6 +3,7 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  ExternalLink,
   FileText,
   Filter,
   Mail,
@@ -17,6 +18,7 @@ import {
   CATEGORIES,
   PRIORITIES,
   STATUSES,
+  buildIssueGmailHref,
   buildIssueMailtoHref,
   generateFormalDocument,
   getAuthorityEmail,
@@ -278,6 +280,29 @@ export default function IssuesBoardView({
                     <Mail className="h-3 w-3" />
                     Email Alert (Draft via Mail App)
                   </a>
+                  <a
+                    href={buildIssueGmailHref({
+                      toEmail: getAuthorityEmail(issue.assignedRole, issue.category),
+                      id: issue.id,
+                      title: issue.title,
+                      priority: issue.priority,
+                      location: issue.location,
+                      category: issue.category,
+                      status: issue.status,
+                      slaLabel: sla.label,
+                      assignedRole: issue.assignedRole,
+                      ruleId: issue.ruleMatched?.id || 'RULE-AUTO',
+                      description: issue.description,
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/20"
+                    title="Compose alert in Gmail Web"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    Open in Gmail Web
+                  </a>
                   {issue.ruleMatched?.id && (
                     <span className="font-mono text-[11px] text-slate-500">
                       {issue.ruleMatched.id}
@@ -461,25 +486,48 @@ export default function IssuesBoardView({
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 focus:border-teal-500 focus:outline-none"
                   />
                 </div>
-                <a
-                  href={buildIssueMailtoHref({
-                    toEmail: emailOverride,
-                    id: selectedIssue.id,
-                    title: selectedIssue.title,
-                    priority: selectedIssue.priority,
-                    location: selectedIssue.location,
-                    category: selectedIssue.category,
-                    status: selectedIssue.status,
-                    slaLabel: getSlaRemainingInfo(selectedIssue.slaDeadline, selectedIssue.status).label,
-                    assignedRole: selectedIssue.assignedRole,
-                    ruleId: selectedIssue.ruleMatched?.id || 'RULE-AUTO',
-                    description: selectedIssue.description,
-                  })}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-500/45 bg-sky-500/15 px-3.5 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25 shrink-0"
-                >
-                  <Mail className="h-3.5 w-3.5" />
-                  Email Alert (Draft via Mail App)
-                </a>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <a
+                    href={buildIssueMailtoHref({
+                      toEmail: emailOverride,
+                      id: selectedIssue.id,
+                      title: selectedIssue.title,
+                      priority: selectedIssue.priority,
+                      location: selectedIssue.location,
+                      category: selectedIssue.category,
+                      status: selectedIssue.status,
+                      slaLabel: getSlaRemainingInfo(selectedIssue.slaDeadline, selectedIssue.status).label,
+                      assignedRole: selectedIssue.assignedRole,
+                      ruleId: selectedIssue.ruleMatched?.id || 'RULE-AUTO',
+                      description: selectedIssue.description,
+                    })}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-500/45 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25"
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    Email Alert (Draft via Mail App)
+                  </a>
+                  <a
+                    href={buildIssueGmailHref({
+                      toEmail: emailOverride,
+                      id: selectedIssue.id,
+                      title: selectedIssue.title,
+                      priority: selectedIssue.priority,
+                      location: selectedIssue.location,
+                      category: selectedIssue.category,
+                      status: selectedIssue.status,
+                      slaLabel: getSlaRemainingInfo(selectedIssue.slaDeadline, selectedIssue.status).label,
+                      assignedRole: selectedIssue.assignedRole,
+                      ruleId: selectedIssue.ruleMatched?.id || 'RULE-AUTO',
+                      description: selectedIssue.description,
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Open in Gmail Web
+                  </a>
+                </div>
               </div>
 
               {/* Agent Reasoning Trace */}

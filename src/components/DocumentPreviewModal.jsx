@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, Download, FileText, Mail, Printer, X } from 'lucide-react';
-import { buildIssueMailtoHref, getAuthorityEmail, getSlaRemainingInfo } from '../lib/agentEngine.js';
+import { Check, Copy, Download, ExternalLink, FileText, Mail, Printer, X } from 'lucide-react';
+import {
+  buildIssueGmailHref,
+  buildIssueMailtoHref,
+  getAuthorityEmail,
+  getSlaRemainingInfo,
+} from '../lib/agentEngine.js';
 
 export function DocumentActions({ doc, institutionName, onUpdateInstitution }) {
   const [copied, setCopied] = useState(false);
@@ -18,8 +23,8 @@ export function DocumentActions({ doc, institutionName, onUpdateInstitution }) {
   const slaLabel = doc.slaDeadline
     ? getSlaRemainingInfo(doc.slaDeadline, doc.docType === 'ESCALATION_MEMO' ? 'Escalated' : 'Open').label
     : 'Active';
-  const mailtoHref = isIssueMemo
-    ? buildIssueMailtoHref({
+  const emailParams = isIssueMemo
+    ? {
         toEmail: recipientEmail,
         id: doc.ticketId || doc.id,
         title: doc.subject || doc.title,
@@ -31,8 +36,10 @@ export function DocumentActions({ doc, institutionName, onUpdateInstitution }) {
         assignedRole: doc.toAuthority || 'Campus Operations',
         ruleId: doc.ruleMatched || 'RULE-AUTO',
         description: doc.summary || doc.bodyText,
-      })
+      }
     : null;
+  const mailtoHref = emailParams ? buildIssueMailtoHref(emailParams) : null;
+  const gmailHref = emailParams ? buildIssueGmailHref(emailParams) : null;
 
   const renderedText = institutionName && doc.institutionName && doc.institutionName !== institutionName
     ? doc.bodyText.replace(doc.institutionName.toUpperCase(), institutionName.toUpperCase())
@@ -138,13 +145,24 @@ export function DocumentActions({ doc, institutionName, onUpdateInstitution }) {
               className="w-full sm:max-w-xs rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 focus:border-teal-500 focus:outline-none"
             />
           </div>
-          <a
-            href={mailtoHref}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-500/45 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25 shrink-0"
-          >
-            <Mail className="h-3.5 w-3.5" />
-            Email Alert (Draft via Mail App)
-          </a>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <a
+              href={mailtoHref}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-500/45 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25"
+            >
+              <Mail className="h-3.5 w-3.5" />
+              Email Alert (Draft via Mail App)
+            </a>
+            <a
+              href={gmailHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Open in Gmail Web
+            </a>
+          </div>
         </div>
       )}
 

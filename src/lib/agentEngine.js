@@ -710,7 +710,7 @@ export function getAuthorityEmail(assignedRole = '', category = '') {
   );
 }
 
-export function buildIssueMailtoHref({
+function buildIssueEmailDraft({
   toEmail = 'ops-demo@example.com',
   id = 'CP-2026-000',
   title = 'Campus Issue Alert',
@@ -723,7 +723,10 @@ export function buildIssueMailtoHref({
   ruleId = 'RULE-AUTO',
   description = '',
 }) {
-  const subject = `[${priority}] ${id} - ${title}`;
+  const cleanTitle = String(title || 'Campus Issue Alert')
+    .replace(/^\[P[1-4]\]\s*/i, '')
+    .trim();
+  const subject = `[${priority}] ${id} - ${cleanTitle}`;
   const body = [
     `Campus Innovation Automated Alert`,
     `----------------------------------------`,
@@ -740,8 +743,20 @@ export function buildIssueMailtoHref({
     `${description}`,
   ].join('\n');
 
-  const safeRecipient = (toEmail || 'ops-demo@example.com').trim();
-  return `mailto:${encodeURIComponent(safeRecipient)}?subject=${encodeURIComponent(
+  const safeRecipient = (toEmail || 'ops-demo@example.com').trim().replace(/[\s?#&]/g, '');
+  return { safeRecipient, subject, body };
+}
+
+export function buildIssueMailtoHref(params) {
+  const { safeRecipient, subject, body } = buildIssueEmailDraft(params);
+  return `mailto:${safeRecipient}?subject=${encodeURIComponent(
+    subject
+  )}&body=${encodeURIComponent(body)}`;
+}
+
+export function buildIssueGmailHref(params) {
+  const { safeRecipient, subject, body } = buildIssueEmailDraft(params);
+  return `https://mail.google.com/mail/?view=cm&fs=1&to=${safeRecipient}&su=${encodeURIComponent(
     subject
   )}&body=${encodeURIComponent(body)}`;
 }
