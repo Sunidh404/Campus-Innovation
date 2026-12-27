@@ -6,6 +6,7 @@ import {
   Command,
   Cpu,
   Flame,
+  Gift,
   LayoutDashboard,
   Layers,
   Menu,
@@ -28,6 +29,7 @@ import {
   simulateSlaAdvance,
   upgradeSafetyTickets,
 } from './lib/agentEngine.js';
+import { getNextUnlockedOrTarget } from './lib/rewardsCatalog.js';
 import OverviewDashboard from './components/OverviewDashboard.jsx';
 import SubmitIssueView from './components/SubmitIssueView.jsx';
 import IssuesBoardView from './components/IssuesBoardView.jsx';
@@ -101,6 +103,7 @@ function loadInitialState() {
 
     return {
       ...nextState,
+      claimedRewards: Array.isArray(nextState.claimedRewards) ? nextState.claimedRewards : [],
       rules: syncedRules,
       issues: updatedIssues,
     };
@@ -162,6 +165,7 @@ function getRoleAccent(roleId) {
 export default function App() {
   const [state, setState] = useState(loadInitialState);
   const [activeTab, setActiveTab] = useState('overview');
+  const [rewardsSubTab, setRewardsSubTab] = useState('quests');
   const [viewAsRole, setViewAsRole] = useState('student');
   const [simpleView, setSimpleView] = useState(false);
   const [aiStatus, setAiStatus] = useState('deterministic');
@@ -256,6 +260,7 @@ export default function App() {
     const fresh = createSeedState();
     setState(fresh);
     setViewAsRole('student');
+    setRewardsSubTab('quests');
     setBoardPresetFilter(null);
     setFocusedIssueId(null);
     setLastSimMessage('');
@@ -598,7 +603,35 @@ export default function App() {
     showToast(`Quest Claimed! +${quest.xpReward} Civic Karma XP unlocked.`, 'success');
   };
 
+  const handleClaimReward = (voucher) => {
+    setState((prev) => {
+      const existing = Array.isArray(prev.claimedRewards) ? prev.claimedRewards : [];
+      if (existing.some((c) => c.rewardId === voucher.rewardId)) return prev;
+      const act = {
+        id: `ACT-RW-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        type: 'quest',
+        title: `Merch Claimed: ${voucher.title}`,
+        detail: `Pickup code ${voucher.code} issued for SAC Desk (${voucher.color} · ${voucher.size}). Lifetime XP unchanged.`,
+      };
+      return {
+        ...prev,
+        claimedRewards: [voucher, ...existing],
+        activityLog: [act, ...prev.activityLog],
+      };
+    });
+    triggerCelebration();
+    showToast(`Claimed! Pickup code ${voucher.code}`, 'success');
+  };
+
+  const handleOpenRewardsSubTab = (sub = 'store') => {
+    setSimpleView(false);
+    setRewardsSubTab(sub);
+    setActiveTab('leaderboard');
+  };
+
   const levelInfo = getLevelInfo(state.userProfile.xp);
+  const rewardSummary = getNextUnlockedOrTarget(state.userProfile.xp, state.claimedRewards || []);
   const currentNav = NAV_ITEMS.find((n) => n.id === activeTab) || NAV_ITEMS[0];
   const roleAccent = getRoleAccent(viewAsRole);
   const activeRoleLabel = AUTHORITY_ROLES.find((r) => r.id === viewAsRole)?.label || viewAsRole;
@@ -742,6 +775,30 @@ export default function App() {
                   style={{ width: `${levelInfo.progress}%` }}
                 />
               </div>
+
+              <button
+                type="button"
+                onClick={() => handleOpenRewardsSubTab('store')}
+                className={`mt-2.5 flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                  rewardSummary.claimableCount > 0
+                    ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 shadow-[0_0_16px_-6px_rgba(16,185,129,0.65)]'
+                    : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <Gift className="h-3 w-3 shrink-0 text-emerald-400" />
+                  <span className="truncate">
+                    {rewardSummary.claimableCount > 0
+                      ? `${rewardSummary.claimableCount} Free Reward${
+                          rewardSummary.claimableCount === 1 ? '' : 's'
+                        } Ready`
+                      : rewardSummary.nextReward
+                      ? `Next Merch: ${rewardSummary.nextReward.title.replace('Campus Innovation ', '')} · ${rewardSummary.xpRemaining} XP left`
+                      : 'All Merch Unlocked'}
+                  </span>
+                </span>
+                <span className="ml-1 shrink-0">&rarr;</span>
+              </button>
             </div>
 
             <button
@@ -1055,7 +1112,14 @@ export default function App() {
               )}
 
               {activeTab === 'leaderboard' && (
-                <LeaderboardView state={state} onClaimQuest={handleClaimQuest} />
+                <LeaderboardView
+                  state={state}
+                  subTab={rewardsSubTab}
+                  onChangeSubTab={setRewardsSubTab}
+                  onClaimQuest={handleClaimQuest}
+                  onClaimReward={handleClaimReward}
+                  onNotify={showToast}
+                />
               )}
             </>
           )}
@@ -1068,6 +1132,7 @@ export default function App() {
         onClose={() => setPaletteOpen(false)}
         issues={state.issues}
         onNavigate={(tab) => handleNavigateWithPreset(tab)}
+        onOpenRewards={handleOpenRewardsSubTab}
         onChangeRole={handleChangeViewAsRole}
         onSelectTicket={handleOpenTicket}
         onSimulateSla={handleSimulateSla}

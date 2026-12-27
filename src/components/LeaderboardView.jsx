@@ -1,20 +1,33 @@
 import React from 'react';
 import {
+  ArrowRight,
   Award,
   CheckCircle2,
   Crown,
   Flame,
+  Gift,
   Lock,
   Medal,
   Sparkles,
   Target,
+  Ticket,
   Trophy,
 } from 'lucide-react';
 import { BADGE_DEFINITIONS, QUEST_DEFINITIONS, getLevelInfo } from '../data/seedData.js';
+import { getNextUnlockedOrTarget } from '../lib/rewardsCatalog.js';
+import RewardsStoreSection from './RewardsStoreSection.jsx';
 
-export default function LeaderboardView({ state, onClaimQuest }) {
-  const { userProfile, leaderboard } = state;
+export default function LeaderboardView({
+  state,
+  subTab = 'quests',
+  onChangeSubTab,
+  onClaimQuest,
+  onClaimReward,
+  onNotify,
+}) {
+  const { userProfile, leaderboard, claimedRewards = [] } = state;
   const levelInfo = getLevelInfo(userProfile.xp);
+  const rewardSummary = getNextUnlockedOrTarget(userProfile.xp, claimedRewards);
 
   const sortedTeams = [...leaderboard].sort((a, b) => b.xp - a.xp);
   const maxTeamXp = Math.max(1, sortedTeams[0]?.xp || 1);
@@ -93,7 +106,103 @@ export default function LeaderboardView({ state, onClaimQuest }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+      {/* Segmented Sub-Tab Switcher */}
+      <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onChangeSubTab?.('quests')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              subTab === 'quests'
+                ? 'bg-white/[0.1] text-white border border-white/15'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Trophy className="h-3.5 w-3.5 text-amber-400" />
+            Quests &amp; Leaderboard
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeSubTab?.('store')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              subTab === 'store'
+                ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Gift className="h-3.5 w-3.5 text-emerald-400" />
+            Rewards &amp; Merch Store
+            {rewardSummary.claimableCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2 py-0.5 font-mono text-[10px] font-extrabold text-slate-950 animate-pulse">
+                {rewardSummary.claimableCount} Ready
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeSubTab?.('vouchers')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              subTab === 'vouchers'
+                ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-500/40'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Ticket className="h-3.5 w-3.5 text-indigo-400" />
+            My Vouchers
+            <span className="rounded-full border border-white/10 bg-[#080D18] px-2 py-0.5 font-mono text-[10px] text-slate-300">
+              {claimedRewards.length}
+            </span>
+          </button>
+        </div>
+
+        <span className="hidden sm:inline-flex items-center gap-1.5 px-3 font-mono text-[11px] text-slate-400">
+          Milestone-Unlock · Zero XP Spend
+        </span>
+      </div>
+
+      {subTab === 'store' || subTab === 'vouchers' ? (
+        <RewardsStoreSection
+          mode={subTab}
+          state={state}
+          onSwitchSubTab={onChangeSubTab}
+          onClaimReward={onClaimReward}
+          onNotify={onNotify}
+        />
+      ) : (
+        <>
+          {/* Compact Rewards Teaser Strip */}
+          <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border-emerald-500/30 bg-gradient-to-r from-emerald-950/25 via-[#0D1526]/80 to-indigo-950/25 px-5 py-3.5">
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-400/40 bg-emerald-500/15 text-emerald-300">
+                <Gift className="h-4 w-4" />
+              </span>
+              <div>
+                <p className="text-xs font-bold text-white">
+                  {rewardSummary.claimableCount > 0
+                    ? `${rewardSummary.claimableCount} Free Reward${
+                        rewardSummary.claimableCount === 1 ? '' : 's'
+                      } Ready to Claim!`
+                    : rewardSummary.nextReward
+                    ? `Next Free Drop: ${rewardSummary.nextReward.title.replace('Campus Innovation ', '')} at ${rewardSummary.nextReward.xpRequired.toLocaleString()} XP`
+                    : 'All MMMUT Campus Merch Milestones Unlocked!'}
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  {rewardSummary.nextReward
+                    ? `${rewardSummary.xpRemaining.toLocaleString()} XP away · Claiming never deducts Lifetime XP`
+                    : 'View your digital pickup vouchers in My Vouchers'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onChangeSubTab?.('store')}
+              className="btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs shrink-0"
+            >
+              Open Merch Store <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Left: Quests + 6 Civic Badges */}
         <div className="xl:col-span-7 space-y-6">
           {/* Interactive Quests */}
@@ -368,6 +477,8 @@ export default function LeaderboardView({ state, onClaimQuest }) {
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

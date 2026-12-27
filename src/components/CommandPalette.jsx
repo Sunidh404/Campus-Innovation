@@ -8,10 +8,12 @@ import {
   Cpu,
   FastForward,
   Flame,
+  Gift,
   LayoutDashboard,
   PlusCircle,
   RotateCcw,
   Search,
+  Ticket,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -24,6 +26,7 @@ export default function CommandPalette({
   onClose,
   issues,
   onNavigate,
+  onOpenRewards,
   onChangeRole,
   onSelectTicket,
   onSimulateSla,
@@ -52,6 +55,8 @@ export default function CommandPalette({
       { id: 'nav-resources', group: 'Navigate', label: 'Smart Rooms & Labs', sub: 'Visual Clash-Free Scheduler', icon: Building2, action: () => onNavigate('resources') },
       { id: 'nav-automation', group: 'Navigate', label: 'Automation & Rules Lab', sub: 'Dry-Run Tester & Document Center', icon: Cpu, action: () => onNavigate('automation') },
       { id: 'nav-leaderboard', group: 'Navigate', label: 'Civic Karma & Quests', sub: 'Badges, XP & Hostel Leaderboard', icon: Award, action: () => onNavigate('leaderboard') },
+      { id: 'nav-rewards-store', group: 'Navigate', label: 'Open Rewards & Merch Store (Hoodies, Shades, Jeans)', sub: 'Claim milestone drops without spending XP', icon: Gift, action: () => onOpenRewards?.('store') },
+      { id: 'nav-rewards-vouchers', group: 'Navigate', label: 'Open My Reward Vouchers', sub: 'SAC Desk pickup codes & printable passes', icon: Ticket, action: () => onOpenRewards?.('vouchers') },
     ];
 
     // 2. Role Switches
@@ -118,7 +123,7 @@ export default function CommandPalette({
     return all
       .filter((item) => `${item.group} ${item.label} ${item.sub}`.toLowerCase().includes(q))
       .slice(0, 14);
-  }, [query, issues, onNavigate, onChangeRole, onSelectTicket, onSimulateSla, onLaunchScenario, onResetDemo]);
+  }, [query, issues, onNavigate, onOpenRewards, onChangeRole, onSelectTicket, onSimulateSla, onLaunchScenario, onResetDemo]);
 
   useEffect(() => {
     setActiveIndex(0);

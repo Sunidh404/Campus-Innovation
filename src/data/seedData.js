@@ -843,6 +843,7 @@ export function createSeedState() {
     activityLog,
     leaderboard,
     userProfile,
+    claimedRewards: [],
     simHoursOffset: 0,
   };
 }
