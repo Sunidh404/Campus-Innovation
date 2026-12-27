@@ -1,5 +1,86 @@
-// Campus Innovation — Civic Milestone Rewards & Merch Catalog
+// Campus Innovation — Civic Milestone Rewards, Sponsors & Marvel/Techsrijan Merch Catalog
 // Milestone-unlock model: claiming NEVER deducts Lifetime Civic XP.
+
+export const HERO_HOODIE_THEMES = [
+  {
+    id: 'doom',
+    name: 'Dr. Doom (Marvel Theme)',
+    shortLabel: 'Dr. Doom',
+    editionLabel: 'Dr. Doom Edition (Marvel Theme)',
+    subtitle: 'Marvel Theme · Doctor Doom Fan-Inspired Limited Drop',
+    description:
+      'Ye Dr. Doom ki limited fan-inspired hoodie edition hai — Latverian Doom green heavyweight fleece, brushed metallic silver armor crest & armored hood drape.',
+    primary: '#0b3b26',
+    accent: '#cbd5e1',
+    trim: '#10b981',
+    badgeText: 'DOOM EDITION',
+    isMarvel: true,
+  },
+  {
+    id: 'stark',
+    name: 'Iron Stark (Marvel Theme)',
+    shortLabel: 'Iron Stark',
+    editionLabel: 'Iron Stark Edition (Marvel Theme)',
+    subtitle: 'Marvel Theme · Stark Crimson & Arc-Core Edition',
+    description:
+      'Stark crimson heavyweight fleece with metallic gold collar seams and a glowing cyan hexagonal arc-reactor chest emblem.',
+    primary: '#7f1d1d',
+    accent: '#22d3ee',
+    trim: '#fbbf24',
+    badgeText: 'STARK TECH',
+    isMarvel: true,
+  },
+  {
+    id: 'spider',
+    name: 'Spider Stealth (Marvel Theme)',
+    shortLabel: 'Spider Stealth',
+    editionLabel: 'Spider Stealth Edition (Marvel Theme)',
+    subtitle: 'Marvel Theme · Midnight Stealth & Crimson Web Crest',
+    description:
+      'Stealth midnight-black fleece featuring sharp crimson angular web lines and minimalist chest emblem.',
+    primary: '#0f172a',
+    accent: '#f43f5e',
+    trim: '#e11d48',
+    badgeText: 'SPIDER STEALTH',
+    isMarvel: true,
+  },
+  {
+    id: 'wakanda',
+    name: 'Wakanda Panther (Marvel Theme)',
+    shortLabel: 'Wakanda Panther',
+    editionLabel: 'Wakanda Panther Edition (Marvel Theme)',
+    subtitle: 'Marvel Theme · Vibranium Violet & Matte Obsidian',
+    description:
+      'Matte obsidian pullover accented with glowing vibranium violet collar chevron and brushed silver trim.',
+    primary: '#111827',
+    accent: '#a78bfa',
+    trim: '#c4b5fd',
+    badgeText: 'WAKANDA',
+    isMarvel: true,
+  },
+  {
+    id: 'classic',
+    name: 'Techsrijan Classic (MMMUT)',
+    shortLabel: 'Techsrijan Classic',
+    editionLabel: 'Techsrijan Classic (MMMUT)',
+    subtitle: 'MMMUT Gorakhpur × Techsrijan Signature Edition',
+    description:
+      'Heavyweight fleece pullover with embroidered MMMUT Prompt Paradox crest, emerald telemetry stripe & sleeve badge.',
+    primary: '#0f172a',
+    accent: '#10b981',
+    trim: '#06b6d4',
+    badgeText: 'MMMUT · TS',
+    isMarvel: false,
+  },
+];
+
+export const MERCH_SPONSORS = [
+  { name: 'Techsrijan', role: 'Title Sponsor', tone: 'emerald' },
+  { name: 'Prompt Paradox', role: 'Engineering Partner', tone: 'cyan' },
+  { name: 'MMMUT SAC & Alumni Fund', role: 'Civic Pool', tone: 'indigo' },
+  { name: 'Campus Cafe Perks', role: 'Student Perks', tone: 'amber' },
+  { name: 'Demo Sponsor Slots', role: 'Add Your Brand', tone: 'slate' },
+];
 
 export const REWARDS_CATALOG = [
   {
@@ -10,9 +91,14 @@ export const REWARDS_CATALOG = [
     category: 'Accessories',
     tag: 'Starter Unlock',
     artwork: 'sticker-pack',
+    sponsor: {
+      name: 'Techsrijan',
+      tagline: 'Powered by Techsrijan',
+      badge: 'Festival Partner · Demo Slot',
+    },
     colors: [
-      { name: 'Obsidian Matte', primary: '#1e293b', accent: '#10b981' },
-      { name: 'Emerald Holo', primary: '#064e3b', accent: '#06b6d4' },
+      { name: 'Obsidian Matte', primary: '#1e293b', accent: '#10b981', themeKey: 'classic' },
+      { name: 'Emerald Holo', primary: '#064e3b', accent: '#06b6d4', themeKey: 'classic' },
     ],
     sizes: ['Standard'],
     description:
@@ -26,9 +112,14 @@ export const REWARDS_CATALOG = [
     category: 'Apparel',
     tag: 'Most Popular',
     artwork: 'tee',
+    sponsor: {
+      name: 'Techsrijan × Campus Threads',
+      tagline: 'Powered by Techsrijan × Campus Threads',
+      badge: 'Apparel Partner · Demo Slot',
+    },
     colors: [
-      { name: 'Jet Black', primary: '#111827', accent: '#10b981' },
-      { name: 'Midnight Slate', primary: '#1e293b', accent: '#06b6d4' },
+      { name: 'Jet Black', primary: '#111827', accent: '#10b981', themeKey: 'classic' },
+      { name: 'Midnight Slate', primary: '#1e293b', accent: '#06b6d4', themeKey: 'classic' },
     ],
     sizes: ['S', 'M', 'L', 'XL'],
     description:
@@ -42,9 +133,14 @@ export const REWARDS_CATALOG = [
     category: 'Accessories',
     tag: 'Summer Drop',
     artwork: 'sunglasses',
+    sponsor: {
+      name: 'OpticLab × Techsrijan',
+      tagline: 'Powered by OpticLab × Techsrijan',
+      badge: 'Eyewear Partner · Demo Slot',
+    },
     colors: [
-      { name: 'Matte Black', primary: '#0f172a', accent: '#06b6d4' },
-      { name: 'Smoke Cyan', primary: '#164e63', accent: '#22d3ee' },
+      { name: 'Matte Black', primary: '#0f172a', accent: '#06b6d4', themeKey: 'classic' },
+      { name: 'Smoke Cyan', primary: '#164e63', accent: '#22d3ee', themeKey: 'classic' },
     ],
     sizes: ['Free Size'],
     description:
@@ -59,14 +155,45 @@ export const REWARDS_CATALOG = [
     category: 'Apparel',
     tag: '1000 XP Hero',
     artwork: 'hoodie',
+    sponsor: {
+      name: 'Techsrijan',
+      tagline: 'Powered by Techsrijan',
+      badge: 'Title Merch Sponsor · Demo Slot',
+    },
+    themes: HERO_HOODIE_THEMES,
     colors: [
-      { name: 'Obsidian Black', primary: '#0f172a', accent: '#10b981' },
-      { name: 'Deep Emerald', primary: '#064e3b', accent: '#34d399' },
-      { name: 'Indigo Dusk', primary: '#1e1b4b', accent: '#818cf8' },
+      { name: 'Dr. Doom (Marvel Theme)', primary: '#0b3b26', accent: '#cbd5e1', themeKey: 'doom' },
+      { name: 'Iron Stark (Marvel Theme)', primary: '#7f1d1d', accent: '#22d3ee', themeKey: 'stark' },
+      { name: 'Spider Stealth (Marvel Theme)', primary: '#0f172a', accent: '#f43f5e', themeKey: 'spider' },
+      { name: 'Wakanda Panther (Marvel Theme)', primary: '#111827', accent: '#a78bfa', themeKey: 'wakanda' },
+      { name: 'Techsrijan Classic (MMMUT)', primary: '#0f172a', accent: '#10b981', themeKey: 'classic' },
     ],
     sizes: ['S', 'M', 'L', 'XL', 'XXL'],
     description:
-      'Heavyweight fleece pullover with embroidered MMMUT Prompt Paradox crest & sleeve badge.',
+      'Heavyweight fleece pullover featuring switchable Marvel fan-inspired editions (Dr. Doom, Iron Stark, Spider Stealth, Wakanda) or Techsrijan Classic crest.',
+  },
+  {
+    id: 'rw-doom-hoodie',
+    xpRequired: 1200,
+    tierLabel: 'Marvel Theme · Doctor Doom Special Edition',
+    title: 'Dr. Doom Edition Oversized Hoodie',
+    category: 'Apparel',
+    tag: 'DOOM · MARVEL THEME',
+    artwork: 'hoodie',
+    isMarvelCollector: true,
+    sponsor: {
+      name: 'Techsrijan × Marvel Fan Drop',
+      tagline: 'Powered by Techsrijan × Marvel Fan Drop',
+      badge: 'Limited Collector Edition · Demo Slot',
+    },
+    colors: [
+      { name: 'Latverian Doom Green', primary: '#0b3b26', accent: '#cbd5e1', themeKey: 'doom' },
+      { name: 'God Emperor White & Gold', primary: '#e2e8f0', accent: '#eab308', themeKey: 'doom-white' },
+      { name: 'Doctor Doom Stealth Black', primary: '#0a0f1a', accent: '#34d399', themeKey: 'doom-black' },
+    ],
+    sizes: ['S', 'M', 'L', 'XL', 'XXL'],
+    description:
+      'Dr. Doom ki signature cloak-style hoodie (Marvel-inspired fan theme) — Latverian Doom green heavyweight fleece, brushed metallic silver armor crest, oversized hood drape & sleeve insignia. Funded by Techsrijan demo sponsor pool.',
   },
   {
     id: 'rw-civic-jeans',
@@ -76,9 +203,14 @@ export const REWARDS_CATALOG = [
     category: 'Apparel',
     tag: 'Limited Run',
     artwork: 'jeans',
+    sponsor: {
+      name: 'Prompt Paradox × Techsrijan',
+      tagline: 'Powered by Prompt Paradox × Techsrijan',
+      badge: 'Streetwear Drop · Demo Slot',
+    },
     colors: [
-      { name: 'Washed Charcoal', primary: '#27272a', accent: '#10b981' },
-      { name: 'Deep Indigo', primary: '#1e293b', accent: '#6366f1' },
+      { name: 'Washed Charcoal', primary: '#27272a', accent: '#10b981', themeKey: 'classic' },
+      { name: 'Deep Indigo', primary: '#1e293b', accent: '#6366f1', themeKey: 'classic' },
     ],
     sizes: ['28', '30', '32', '34', '36'],
     description:
@@ -92,10 +224,15 @@ export const REWARDS_CATALOG = [
     category: 'Bundles',
     tag: 'Top Civic Honor',
     artwork: 'swag-box',
-    colors: [{ name: 'Collector Edition', primary: '#111827', accent: '#f59e0b' }],
+    sponsor: {
+      name: 'Techsrijan × MMMUT SAC & Alumni',
+      tagline: 'Powered by Techsrijan × MMMUT SAC & Alumni',
+      badge: 'Grand Civic Pool · Demo Slot',
+    },
+    colors: [{ name: 'Collector Edition', primary: '#111827', accent: '#f59e0b', themeKey: 'doom' }],
     sizes: ['S', 'M', 'L', 'XL'],
     description:
-      'Full merch kit (Hoodie + UV Sunglasses + Denim Jeans + Tee + Sticker Pack) + Certificate of Civic Impact.',
+      'Full merch kit (Hoodie + UV Sunglasses + Denim Jeans + Tee + Sticker Pack) + official Certificate of Civic Impact.',
   },
 ];
 

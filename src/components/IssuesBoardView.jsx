@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertOctagon,
   ArrowUpRight,
+  Ban,
   Camera,
   CheckCircle2,
   Clock,
@@ -51,6 +52,7 @@ export default function IssuesBoardView({
   onUpdateStatus,
   onVerifyFix,
   onEscalateNow,
+  onCancelIssue,
   onUpvoteIssue,
   onOpenDocument,
 }) {
@@ -61,6 +63,9 @@ export default function IssuesBoardView({
   const [sortBy, setSortBy] = useState('priority');
   const [viewMode, setViewMode] = useState('cards'); // 'cards' | 'table'
   const [selectedIssueId, setSelectedIssueId] = useState(null);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelReason, setCancelReason] = useState('Fake / Spam Report');
+  const [cancelNote, setCancelNote] = useState('');
 
   useEffect(() => {
     if (presetFilter) {
@@ -106,7 +111,7 @@ export default function IssuesBoardView({
 
   const authorityStats = useMemo(() => {
     const active = authorityScopedIssues.filter(
-      (i) => i.status !== 'Resolved' && i.status !== 'Verified'
+      (i) => i.status !== 'Resolved' && i.status !== 'Verified' && i.status !== 'Cancelled'
     );
     const p1OrZone = active.filter(
       (i) => i.priority === 'P1' || getEffectiveCcRoles(i).includes(viewAsRole)
@@ -115,7 +120,7 @@ export default function IssuesBoardView({
       (i) => getSlaRemainingInfo(i.slaDeadline, i.status).breached
     );
     return {
-      assignedTotal: authorityScopedIssues.length,
+      assignedTotal: authorityScopedIssues.filter((i) => i.status !== 'Cancelled').length,
       criticalOrZone: p1OrZone.length,
       breached: breached.length,
       pendingAction: active.length,
@@ -181,6 +186,27 @@ export default function IssuesBoardView({
       visibleEvidenceSummary: issue.visibleEvidenceSummary || '',
     });
     onOpenDocument(doc);
+  };
+
+  const openCancelModal = (issue) => {
+    setCancelReason('Fake / Spam Report');
+    setCancelNote('');
+    setCancelTarget(issue);
+  };
+
+  const handleConfirmCancel = (e) => {
+    e.preventDefault();
+    if (!cancelTarget) return;
+    const roleLabel =
+      viewAsRole === 'all_authorities'
+        ? 'Authority Operations Desk'
+        : AUTHORITY_ROLES.find((r) => r.id === viewAsRole)?.label || viewAsRole;
+    onCancelIssue?.(cancelTarget.id, {
+      reason: cancelReason,
+      remark: cancelNote.trim(),
+      cancelledBy: roleLabel,
+    });
+    setCancelTarget(null);
   };
 
   const priorityEdgeColor = {
@@ -382,15 +408,21 @@ export default function IssuesBoardView({
               viewAsRole !== 'all_authorities' &&
               issue.assignedRole !== viewAsRole &&
               ccRoles.includes(viewAsRole);
-            const isClosed = issue.status === 'Resolved' || issue.status === 'Verified';
-            const edgeCls = priorityEdgeColor[issue.priority] || 'bg-slate-500';
+            const isClosed =
+              issue.status === 'Resolved' ||
+              issue.status === 'Verified' ||
+              issue.status === 'Cancelled';
+            const isCancelled = issue.status === 'Cancelled';
+            const edgeCls = isCancelled ? 'bg-rose-900/80' : priorityEdgeColor[issue.priority] || 'bg-slate-500';
 
             return (
               <div
                 key={issue.id}
                 onClick={() => setSelectedIssueId(issue.id)}
                 className={`glass-card glass-card-hover group relative cursor-pointer overflow-hidden rounded-2xl p-4 pl-5 ${
-                  isZoneAlertCc || (issue.priority === 'P1' && !isClosed)
+                  isCancelled
+                    ? 'opacity-80 border-rose-500/20'
+                    : isZoneAlertCc || (issue.priority === 'P1' && !isClosed)
                     ? 'border-rose-500/35'
                     : ''
                 }`}
@@ -420,10 +452,25 @@ export default function IssuesBoardView({
                   <StatusBadge status={issue.status} />
                 </div>
 
-                {isZoneAlertCc && (
+                {isZoneAlertCc && !isCancelled && (
                   <div className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-rose-500/45 bg-rose-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold text-rose-200">
                     <AlertOctagon className="h-3 w-3" />
                     URGENT ZONE ALERT (CC)
+                  </div>
+                )}
+
+                {isCancelled && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-950/35 px-2.5 py-1 text-[11px] text-rose-200">
+                    <Ban className="h-3 w-3 text-rose-400 shrink-0" />
+                    <span>
+                      Cancelled by <strong>{issue.cancelledBy || 'Authority'}</strong> ·{' '}
+                      {issue.cancelReason}
+                    </span>
+                    {issue.isFakeFlag && (
+                      <span className="ml-auto rounded border border-rose-500/45 bg-rose-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-200">
+                        Fake / Spam · XP Revoked
+                      </span>
+                    )}
                   </div>
                 )}
 
@@ -549,6 +596,19 @@ export default function IssuesBoardView({
                       <FileText className="h-3 w-3 text-cyan-400" />
                       Open Memo
                     </button>
+                    {issue.status !== 'Verified' && issue.status !== 'Cancelled' && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openCancelModal(issue);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/50 bg-rose-950/50 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-900/60"
+                      >
+                        <Ban className="h-3 w-3" />
+                        Cancel / Reject
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -739,6 +799,21 @@ export default function IssuesBoardView({
                           >
                             Memo
                           </button>
+                          {isAuthorityMode &&
+                            issue.status !== 'Verified' &&
+                            issue.status !== 'Cancelled' && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openCancelModal(issue);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-md border border-rose-500/45 bg-rose-500/15 px-2 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/25"
+                              >
+                                <Ban className="h-3 w-3" />
+                                Cancel
+                              </button>
+                            )}
                         </div>
                       </td>
                     </tr>
@@ -855,7 +930,8 @@ export default function IssuesBoardView({
                 </span>
                 {selectedIssue.status !== 'In Progress' &&
                   selectedIssue.status !== 'Resolved' &&
-                  selectedIssue.status !== 'Verified' && (
+                  selectedIssue.status !== 'Verified' &&
+                  selectedIssue.status !== 'Cancelled' && (
                     <button
                       type="button"
                       onClick={() => onUpdateStatus(selectedIssue.id, 'In Progress')}
@@ -865,27 +941,31 @@ export default function IssuesBoardView({
                       Mark In Progress
                     </button>
                   )}
-                {selectedIssue.status !== 'Resolved' && selectedIssue.status !== 'Verified' && (
-                  <button
-                    type="button"
-                    onClick={() => onUpdateStatus(selectedIssue.id, 'Resolved')}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Mark Resolved
-                  </button>
-                )}
-                {selectedIssue.status !== 'Resolved' && selectedIssue.status !== 'Verified' && (
-                  <button
-                    type="button"
-                    onClick={() => onEscalateNow?.(selectedIssue.id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
-                  >
-                    <ShieldAlert className="h-3.5 w-3.5" />
-                    Escalate Now
-                  </button>
-                )}
-                {selectedIssue.status !== 'Verified' && (
+                {selectedIssue.status !== 'Resolved' &&
+                  selectedIssue.status !== 'Verified' &&
+                  selectedIssue.status !== 'Cancelled' && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateStatus(selectedIssue.id, 'Resolved')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Mark Resolved
+                    </button>
+                  )}
+                {selectedIssue.status !== 'Resolved' &&
+                  selectedIssue.status !== 'Verified' &&
+                  selectedIssue.status !== 'Cancelled' && (
+                    <button
+                      type="button"
+                      onClick={() => onEscalateNow?.(selectedIssue.id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+                    >
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      Escalate Now
+                    </button>
+                  )}
+                {selectedIssue.status !== 'Verified' && selectedIssue.status !== 'Cancelled' && (
                   <button
                     type="button"
                     onClick={() => onVerifyFix(selectedIssue.id)}
@@ -895,6 +975,18 @@ export default function IssuesBoardView({
                     Verify Fix (+30 XP)
                   </button>
                 )}
+                {isAuthorityMode &&
+                  selectedIssue.status !== 'Verified' &&
+                  selectedIssue.status !== 'Cancelled' && (
+                    <button
+                      type="button"
+                      onClick={() => openCancelModal(selectedIssue)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/50 bg-rose-950/60 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-900/70"
+                    >
+                      <Ban className="h-3.5 w-3.5" />
+                      Cancel / Reject
+                    </button>
+                  )}
                 <button
                   type="button"
                   onClick={() => handleGenerateDocForIssue(selectedIssue)}
@@ -1065,6 +1157,151 @@ export default function IssuesBoardView({
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Authority Cancel / Reject Confirmation Modal */}
+      {cancelTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          onClick={() => setCancelTarget(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-rose-500/35 bg-[#0A101F] p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                  <Ban className="h-3 w-3" /> Cancelling as {activeRoleLabel}
+                </div>
+                <h3 className="mt-2 text-base font-bold text-white">
+                  Cancel / Reject Ticket <span className="font-mono text-cyan-300">{cancelTarget.id}</span>
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  {cancelTarget.title} · Reporter: <span className="text-slate-200">{cancelTarget.reporterName}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                className="rounded-lg border border-white/10 p-1.5 text-slate-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmCancel} className="space-y-4">
+              <div>
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Select Cancellation Reason
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {[
+                    {
+                      id: 'Fake / Spam Report',
+                      desc: 'Fabricated / prank submission',
+                      penalty: '-20 XP Clawback · +1 Spam Strike',
+                      danger: true,
+                    },
+                    {
+                      id: 'Duplicate / Already Handled',
+                      desc: 'Tracked under another active ticket',
+                      penalty: 'No penalty',
+                      danger: false,
+                    },
+                    {
+                      id: 'Invalid / Out of Scope',
+                      desc: 'Outside campus / non-actionable',
+                      penalty: 'No penalty',
+                      danger: false,
+                    },
+                    {
+                      id: 'False Alarm (Good Faith)',
+                      desc: 'Honest mistake verified on check',
+                      penalty: 'No penalty',
+                      danger: false,
+                    },
+                  ].map((opt) => {
+                    const active = cancelReason === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setCancelReason(opt.id)}
+                        className={`rounded-xl border p-2.5 text-left transition ${
+                          active
+                            ? opt.danger
+                              ? 'border-rose-500/60 bg-rose-500/15 text-rose-100'
+                              : 'border-cyan-500/60 bg-cyan-500/15 text-cyan-100'
+                            : 'border-white/10 bg-[#080D18]/85 text-slate-300 hover:border-white/25'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">{opt.id}</div>
+                        <div className="mt-0.5 text-[11px] text-slate-400">{opt.desc}</div>
+                        <span
+                          className={`mt-1.5 inline-block rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                            opt.danger
+                              ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35'
+                              : 'bg-white/[0.06] text-slate-400'
+                          }`}
+                        >
+                          {opt.penalty}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Authority Remark (Optional)
+                </label>
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {[
+                    'No issue found on spot check',
+                    'Prank / fabricated submission',
+                    'Already tracked under another ticket',
+                    'Outside campus jurisdiction',
+                  ].map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => setCancelNote(chip)}
+                      className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] text-slate-300 hover:border-cyan-400/40 hover:text-cyan-200"
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  rows={2}
+                  value={cancelNote}
+                  onChange={(e) => setCancelNote(e.target.value)}
+                  placeholder="Enter inspection findings or reason for closure..."
+                  className="w-full rounded-xl border border-white/10 bg-[#080D18] px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-rose-500/50 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCancelTarget(null)}
+                  className="rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-xs font-semibold text-slate-300 hover:bg-white/[0.08]"
+                >
+                  Keep Open
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-rose-500/25 hover:bg-rose-400 transition"
+                >
+                  <Ban className="h-3.5 w-3.5" />
+                  Confirm Cancel Ticket
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

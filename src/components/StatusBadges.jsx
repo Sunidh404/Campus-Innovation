@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   AlertTriangle,
+  Ban,
   Bot,
   CheckCircle2,
   Clock,
@@ -36,6 +37,7 @@ export function StatusBadge({ status }) {
     Escalated: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
     Resolved: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30',
     Verified: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45',
+    Cancelled: 'bg-rose-950/50 text-rose-300/80 border-rose-500/25',
   };
 
   const icons = {
@@ -44,6 +46,7 @@ export function StatusBadge({ status }) {
     Escalated: <ShieldAlert className="h-3 w-3" />,
     Resolved: <CheckCircle2 className="h-3 w-3" />,
     Verified: <Sparkles className="h-3 w-3" />,
+    Cancelled: <Ban className="h-3 w-3" />,
   };
 
   return (

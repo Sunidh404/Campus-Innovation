@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertOctagon,
   ArrowRight,
   Bell,
   BookOpen,
@@ -20,6 +21,7 @@ import {
   MicOff,
   Send,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   ThumbsUp,
   Trash2,
@@ -32,6 +34,7 @@ import {
   runDeterministicPipeline,
   runHybridTriage,
 } from '../lib/agentEngine.js';
+import { validateSubmissionAntiSpam } from '../lib/antiSpam.js';
 import { compressImageFile } from '../lib/imageUtils.js';
 import { CategoryBadge, EngineModePill, PriorityBadge } from './StatusBadges.jsx';
 import { DocumentActions } from './DocumentPreviewModal.jsx';
@@ -85,6 +88,16 @@ export default function SubmitIssueView({
   const [activeStep, setActiveStep] = useState(0);
   const [triageResult, setTriageResult] = useState(null);
   const [submittedMode, setSubmittedMode] = useState(null);
+  const [spamBlockedMsg, setSpamBlockedMsg] = useState('');
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return undefined;
+    const timer = setInterval(() => {
+      setCooldownSeconds((s) => (s <= 1 ? 0 : s - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownSeconds]);
 
   useEffect(() => {
     if (prefillScenario) {
@@ -114,6 +127,7 @@ export default function SubmitIssueView({
     setLocation(scen.location);
     setTriageResult(null);
     setSubmittedMode(null);
+    setSpamBlockedMsg('');
     setActiveStep(0);
   };
 
@@ -285,7 +299,27 @@ export default function SubmitIssueView({
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!canSubmit) return;
+    setSpamBlockedMsg('');
+
     const payload = buildInputPayload();
+    const spamCheck = validateSubmissionAntiSpam(
+      {
+        title: title.trim() || payload.title,
+        description: description.trim() || payload.description,
+        hasPhoto: Boolean(photo),
+      },
+      state.userProfile?.recentSubmissionTimes || []
+    );
+
+    if (!spamCheck.ok) {
+      setSpamBlockedMsg(spamCheck.message);
+      if (spamCheck.cooldownSeconds > 0) {
+        setCooldownSeconds(spamCheck.cooldownSeconds);
+      }
+      onNotify?.(spamCheck.message, 'warn');
+      return;
+    }
+
     if (!title.trim()) setTitle(payload.title);
     if (!description.trim()) setDescription(payload.description);
 
@@ -328,6 +362,20 @@ export default function SubmitIssueView({
   const handleForceNewSubmit = () => {
     if (!triageResult) return;
     const payload = buildInputPayload();
+    const spamCheck = validateSubmissionAntiSpam(
+      {
+        title: title.trim() || payload.title,
+        description: description.trim() || payload.description,
+        hasPhoto: Boolean(photo),
+      },
+      state.userProfile?.recentSubmissionTimes || []
+    );
+    if (!spamCheck.ok) {
+      setSpamBlockedMsg(spamCheck.message);
+      if (spamCheck.cooldownSeconds > 0) setCooldownSeconds(spamCheck.cooldownSeconds);
+      onNotify?.(spamCheck.message, 'warn');
+      return;
+    }
     onCreateIssue(
       {
         title: triageResult.suggestedTitle || payload.title,
@@ -712,6 +760,31 @@ export default function SubmitIssueView({
               </div>
             )}
 
+            {/* Anti-Spam Shield Banner */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3 py-2 text-[11px] text-emerald-200">
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                Anti-Spam Shield Active · Rate-Limited · Fake Reports = XP Clawback &amp; Merch Ban (3 Strikes)
+              </span>
+              <span className="rounded bg-[#080D18] px-2 py-0.5 font-mono text-[10px] text-cyan-300">
+                Audit-Tracked · +20 XP (Revocable if Fake)
+              </span>
+            </div>
+
+            {spamBlockedMsg && (
+              <div className="flex items-start gap-2 rounded-xl border border-rose-500/50 bg-rose-950/40 p-3 text-xs text-rose-200">
+                <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                <div>
+                  <p className="font-bold text-rose-300">Submission Blocked by Anti-Spam Shield</p>
+                  <p className="mt-0.5">
+                    {cooldownSeconds > 0
+                      ? `Anti-Spam Cooldown: Wait ${cooldownSeconds}s before next report.`
+                      : spamBlockedMsg}
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* (c) One-Click Submit */}
             <div className="flex flex-wrap items-center gap-2 pt-1">
               {!simpleView && (
@@ -728,7 +801,7 @@ export default function SubmitIssueView({
 
               <button
                 type="submit"
-                disabled={isRunning || !canSubmit}
+                disabled={isRunning || !canSubmit || cooldownSeconds > 0}
                 className="btn-primary inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm disabled:opacity-40"
               >
                 {isRunning ? (
@@ -736,6 +809,8 @@ export default function SubmitIssueView({
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Running AI Triage...
                   </>
+                ) : cooldownSeconds > 0 ? (
+                  <>Wait {cooldownSeconds}s (Cooldown)</>
                 ) : (
                   <>
                     <Send className="h-4 w-4" />

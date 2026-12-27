@@ -13,6 +13,8 @@ import {
   PlusCircle,
   RotateCcw,
   Search,
+  ShieldAlert,
+  Sparkles,
   Ticket,
   UserCheck,
   X,
@@ -56,6 +58,7 @@ export default function CommandPalette({
       { id: 'nav-automation', group: 'Navigate', label: 'Automation & Rules Lab', sub: 'Dry-Run Tester & Document Center', icon: Cpu, action: () => onNavigate('automation') },
       { id: 'nav-leaderboard', group: 'Navigate', label: 'Civic Karma & Quests', sub: 'Badges, XP & Hostel Leaderboard', icon: Award, action: () => onNavigate('leaderboard') },
       { id: 'nav-rewards-store', group: 'Navigate', label: 'Open Rewards & Merch Store (Hoodies, Shades, Jeans)', sub: 'Claim milestone drops without spending XP', icon: Gift, action: () => onOpenRewards?.('store') },
+      { id: 'nav-doom-hoodie', group: 'Navigate', label: 'View Dr. Doom & Marvel Hoodies', sub: '1,000–1,200 XP Collector Editions · Powered by Techsrijan', icon: Sparkles, action: () => onOpenRewards?.('store') },
       { id: 'nav-rewards-vouchers', group: 'Navigate', label: 'Open My Reward Vouchers', sub: 'SAC Desk pickup codes & printable passes', icon: Ticket, action: () => onOpenRewards?.('vouchers') },
     ];
 
@@ -95,6 +98,14 @@ export default function CommandPalette({
         sub: 'Prefills 10-Sec Quick Report with P1 safety hazard',
         icon: Flame,
         action: () => onLaunchScenario(safetyScenario),
+      },
+      {
+        id: 'act-proctor-audit',
+        group: 'Demo Actions',
+        label: 'Switch to Chief Proctor (Cancel/Audit Issues)',
+        sub: 'Inspect Authority Portal & Cancel/Reject spam tickets',
+        icon: ShieldAlert,
+        action: () => onChangeRole('Chief Proctor'),
       },
       {
         id: 'act-reset',

@@ -88,7 +88,9 @@ export default function OverviewDashboard({
   const [quickNote, setQuickNote] = useState('');
   const [quickLoc, setQuickLoc] = useState('Hostel');
 
-  const openIssues = issues.filter((i) => i.status !== 'Resolved' && i.status !== 'Verified');
+  const openIssues = issues.filter(
+    (i) => i.status !== 'Resolved' && i.status !== 'Verified' && i.status !== 'Cancelled'
+  );
   const p1OpenCount = openIssues.filter((i) => i.priority === 'P1').length;
   const escalatedCount = issues.filter((i) => i.status === 'Escalated').length;
 
@@ -117,6 +119,7 @@ export default function OverviewDashboard({
 
   const deptMap = {};
   for (const issue of issues) {
+    if (issue.status === 'Cancelled') continue;
     const dept = issue.department || 'General Ops';
     const shortDept = dept
       .replace('Campus ', '')

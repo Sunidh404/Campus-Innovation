@@ -12,7 +12,7 @@ export const CATEGORIES = [
 
 export const PRIORITIES = ['P1', 'P2', 'P3', 'P4'];
 
-export const STATUSES = ['Open', 'In Progress', 'Escalated', 'Resolved', 'Verified'];
+export const STATUSES = ['Open', 'In Progress', 'Escalated', 'Resolved', 'Verified', 'Cancelled'];
 
 export const AUTHORITY_ROLES = [
   { id: 'student', label: 'Student View (Ishita Sharma)' },
@@ -505,7 +505,8 @@ export function computeJaccardSimilarity(textA, textB) {
 export function detectDuplicates({ title = '', description = '', location = '' }, existingIssues = [], threshold = 0.35) {
   const queryText = `${title} ${description} ${location}`;
   const openPool = existingIssues.filter(
-    (item) => item.status !== 'Resolved' && item.status !== 'Verified'
+    (item) =>
+      item.status !== 'Resolved' && item.status !== 'Verified' && item.status !== 'Cancelled'
   );
 
   const candidates = openPool
@@ -728,7 +729,7 @@ export function upgradeSafetyTickets(issues = [], rules = DEFAULT_RULES) {
   let upgradedCount = 0;
 
   const updatedIssues = issues.map((issue) => {
-    if (issue.status === 'Resolved' || issue.status === 'Verified') return issue;
+    if (issue.status === 'Resolved' || issue.status === 'Verified' || issue.status === 'Cancelled') return issue;
 
     const { ccRoles, zoneWatcher } = getZoneCoAlerts({
       title: issue.title,
@@ -1350,7 +1351,7 @@ export function simulateSlaAdvance(issues, hoursToAdd, institutionName) {
   const activityEntries = [];
 
   const updatedIssues = issues.map((issue) => {
-    if (issue.status === 'Resolved' || issue.status === 'Verified') {
+    if (issue.status === 'Resolved' || issue.status === 'Verified' || issue.status === 'Cancelled') {
       return issue;
     }
 
@@ -1446,6 +1447,9 @@ export function simulateSlaAdvance(issues, hoursToAdd, institutionName) {
 }
 
 export function getSlaRemainingInfo(slaDeadline, status) {
+  if (status === 'Cancelled') {
+    return { label: 'Cancelled (SLA Halted)', percentRemaining: 0, breached: false, hoursLeft: 999 };
+  }
   if (status === 'Resolved' || status === 'Verified') {
     return { label: 'SLA Met', percentRemaining: 100, breached: false, hoursLeft: 0 };
   }
@@ -1470,13 +1474,17 @@ export function getSlaRemainingInfo(slaDeadline, status) {
 
 export function sortIssuesByPriority(issues = []) {
   const priorityRank = { P1: 1, P2: 2, P3: 3, P4: 4 };
-  const isClosed = (s) => s === 'Resolved' || s === 'Verified';
+  const getGroupRank = (s) => {
+    if (s === 'Cancelled') return 2;
+    if (s === 'Resolved' || s === 'Verified') return 1;
+    return 0;
+  };
 
   return [...issues].sort((a, b) => {
-    // 1) Open / In Progress / Escalated BEFORE Resolved / Verified
-    const closedA = isClosed(a.status) ? 1 : 0;
-    const closedB = isClosed(b.status) ? 1 : 0;
-    if (closedA !== closedB) return closedA - closedB;
+    // 1) Open / In Progress / Escalated -> Resolved / Verified -> Cancelled
+    const groupA = getGroupRank(a.status);
+    const groupB = getGroupRank(b.status);
+    if (groupA !== groupB) return groupA - groupB;
 
     // 2) Priority rank: P1 -> P2 -> P3 -> P4
     const rankA = priorityRank[a.priority] || 4;

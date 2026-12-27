@@ -820,6 +820,12 @@ export function createSeedState() {
     branch: 'CSE',
     xp: 340,
     streakDays: 5,
+    spamStrikes: 0,
+    trustScore: 100,
+    merchFrozen: false,
+    pendingReviewXp: 0,
+    lastSubmittedAt: 0,
+    recentSubmissionTimes: [],
     stats: {
       submitted: 2,
       duplicatesPrevented: 1,

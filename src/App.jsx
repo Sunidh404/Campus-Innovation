@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   UserCheck,
   X,
@@ -100,10 +101,27 @@ function loadInitialState() {
     });
 
     const { updatedIssues } = upgradeSafetyTickets(nextState.issues, syncedRules);
+    const existingProfile = nextState.userProfile || freshSeed.userProfile;
 
     return {
       ...nextState,
       claimedRewards: Array.isArray(nextState.claimedRewards) ? nextState.claimedRewards : [],
+      userProfile: {
+        ...freshSeed.userProfile,
+        ...existingProfile,
+        spamStrikes: Number.isFinite(existingProfile.spamStrikes) ? existingProfile.spamStrikes : 0,
+        trustScore: Number.isFinite(existingProfile.trustScore) ? existingProfile.trustScore : 100,
+        merchFrozen: Boolean(existingProfile.merchFrozen),
+        pendingReviewXp: Number.isFinite(existingProfile.pendingReviewXp)
+          ? existingProfile.pendingReviewXp
+          : 0,
+        lastSubmittedAt: Number.isFinite(existingProfile.lastSubmittedAt)
+          ? existingProfile.lastSubmittedAt
+          : 0,
+        recentSubmissionTimes: Array.isArray(existingProfile.recentSubmissionTimes)
+          ? existingProfile.recentSubmissionTimes
+          : [],
+      },
       rules: syncedRules,
       issues: updatedIssues,
     };
@@ -354,6 +372,7 @@ export default function App() {
       ruleMatched: triageResult.decision.ruleMatched,
       reasoningTrace: triageResult.decision.reasoningTrace,
       escalationHistory: [],
+      awardedXp: 20,
       createdAt: new Date().toISOString(),
     };
 
@@ -366,15 +385,27 @@ export default function App() {
     };
 
     const isMess = newIssue.category === 'Mess' ? 1 : 0;
+    const nowMs = Date.now();
 
-    setState((prev) => ({
-      ...prev,
-      issues: [newIssue, ...prev.issues],
-      notifications: [...triageResult.notifications, ...prev.notifications],
-      documents: [triageResult.document, ...prev.documents],
-      activityLog: [actEntry, ...prev.activityLog],
-      ...applyXpAndStats(prev, 20, { submitted: 1, messSubmitted: isMess }),
-    }));
+    setState((prev) => {
+      const xpApplied = applyXpAndStats(prev, 20, { submitted: 1, messSubmitted: isMess });
+      const recent = (prev.userProfile.recentSubmissionTimes || []).filter(
+        (ts) => nowMs - ts < 60000
+      );
+      return {
+        ...prev,
+        issues: [newIssue, ...prev.issues],
+        notifications: [...triageResult.notifications, ...prev.notifications],
+        documents: [triageResult.document, ...prev.documents],
+        activityLog: [actEntry, ...prev.activityLog],
+        ...xpApplied,
+        userProfile: {
+          ...xpApplied.userProfile,
+          lastSubmittedAt: nowMs,
+          recentSubmissionTimes: [...recent, nowMs],
+        },
+      };
+    });
 
     showToast(
       `Ticket ${newIssue.id} dispatched to ${newIssue.assignedRole} (+20 XP)`,
@@ -479,7 +510,13 @@ export default function App() {
   const handleEscalateIssueNow = (issueId) => {
     setState((prev) => {
       const target = prev.issues.find((i) => i.id === issueId);
-      if (!target || target.status === 'Resolved' || target.status === 'Verified') return prev;
+      if (
+        !target ||
+        target.status === 'Resolved' ||
+        target.status === 'Verified' ||
+        target.status === 'Cancelled'
+      )
+        return prev;
       const { updatedIssue, memo, notif, act } = escalateSingleIssue(target, prev.institutionName);
       showToast(
         `Escalated ${issueId} to ${updatedIssue.assignedRole} — Memo ${memo.id} issued`,
@@ -494,6 +531,90 @@ export default function App() {
         ...applyXpAndStats(prev, 10, { escalationsTriggered: 1 }),
       };
     });
+  };
+
+  const handleCancelIssue = (issueId, { reason, remark, cancelledBy }) => {
+    const isFakeFlag = reason === 'Fake / Spam Report';
+    let toastMsg = `Ticket ${issueId} cancelled by ${cancelledBy}`;
+    let toastTone = 'info';
+
+    setState((prev) => {
+      const target = prev.issues.find((i) => i.id === issueId);
+      if (!target || target.status === 'Verified' || target.status === 'Cancelled') return prev;
+
+      const updatedIssues = prev.issues.map((i) =>
+        i.id === issueId
+          ? {
+              ...i,
+              status: 'Cancelled',
+              cancelledBy,
+              cancelledAt: new Date().toISOString(),
+              cancelReason: reason,
+              cancelNote: remark || '',
+              isFakeFlag,
+            }
+          : i
+      );
+
+      let nextUserProfile = { ...prev.userProfile };
+      let nextLeaderboard = prev.leaderboard;
+      let strikeText = '';
+
+      if (isFakeFlag) {
+        const matchesDemoStudent =
+          target.reporterName === prev.userProfile.name || !target.isDemo;
+        const clawbackAmount = matchesDemoStudent
+          ? Math.min(prev.userProfile.xp, target.awardedXp || 20)
+          : 0;
+        const nextStrikes = matchesDemoStudent
+          ? (prev.userProfile.spamStrikes || 0) + 1
+          : prev.userProfile.spamStrikes || 0;
+        const nextTrust = matchesDemoStudent
+          ? Math.max(0, (prev.userProfile.trustScore ?? 100) - 25)
+          : prev.userProfile.trustScore ?? 100;
+        const merchFrozen = nextStrikes >= 3 || nextTrust < 50;
+
+        nextUserProfile = {
+          ...nextUserProfile,
+          xp: Math.max(0, prev.userProfile.xp - clawbackAmount),
+          spamStrikes: nextStrikes,
+          trustScore: nextTrust,
+          merchFrozen,
+        };
+
+        if (clawbackAmount > 0) {
+          nextLeaderboard = prev.leaderboard.map((team) =>
+            team.name === prev.userProfile.hostel
+              ? { ...team, xp: Math.max(0, team.xp - clawbackAmount) }
+              : team
+          );
+        }
+
+        strikeText = matchesDemoStudent
+          ? ` (-${clawbackAmount} XP, Strike ${nextStrikes}/3${merchFrozen ? ', MERCH FROZEN' : ''})`
+          : ' (Reporter flagged for fake spam)';
+        toastMsg = `Cancelled ${issueId} · Fake/Spam${strikeText}`;
+        toastTone = 'warn';
+      }
+
+      const act = {
+        id: `ACT-CXL-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        type: 'status',
+        title: `Cancelled ${issueId} by ${cancelledBy} — Reason: ${reason}${strikeText}`,
+        detail: remark ? `Authority remark: ${remark}` : `SLA timer stopped upon cancellation.`,
+      };
+
+      return {
+        ...prev,
+        issues: updatedIssues,
+        userProfile: nextUserProfile,
+        leaderboard: nextLeaderboard,
+        activityLog: [act, ...prev.activityLog],
+      };
+    });
+
+    showToast(toastMsg, toastTone);
   };
 
   const handleSimulateSla = (hours) => {
@@ -604,7 +725,12 @@ export default function App() {
   };
 
   const handleClaimReward = (voucher) => {
+    if (state.userProfile.merchFrozen) {
+      showToast('Redemption frozen due to fake report strikes.', 'warn');
+      return;
+    }
     setState((prev) => {
+      if (prev.userProfile.merchFrozen) return prev;
       const existing = Array.isArray(prev.claimedRewards) ? prev.claimedRewards : [];
       if (existing.some((c) => c.rewardId === voucher.rewardId)) return prev;
       const act = {
@@ -637,12 +763,15 @@ export default function App() {
   const activeRoleLabel = AUTHORITY_ROLES.find((r) => r.id === viewAsRole)?.label || viewAsRole;
 
   const { activeUnverifiedCount, hasBreachedP1 } = useMemo(() => {
-    const unverified = state.issues.filter((i) => i.status !== 'Verified');
+    const unverified = state.issues.filter(
+      (i) => i.status !== 'Verified' && i.status !== 'Cancelled'
+    );
     const breachedP1 = state.issues.some(
       (i) =>
         i.priority === 'P1' &&
         i.status !== 'Resolved' &&
         i.status !== 'Verified' &&
+        i.status !== 'Cancelled' &&
         getSlaRemainingInfo(i.slaDeadline, i.status).breached
     );
     return { activeUnverifiedCount: unverified.length, hasBreachedP1: breachedP1 };
@@ -774,6 +903,38 @@ export default function App() {
                   className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-indigo-400 transition-all duration-500"
                   style={{ width: `${levelInfo.progress}%` }}
                 />
+              </div>
+
+              {/* Reporter Trust & Integrity Badge */}
+              <div className="mt-2 flex items-center justify-between gap-1 rounded-lg border border-white/[0.06] bg-white/[0.025] px-2 py-1 text-[10px]">
+                <span className="inline-flex items-center gap-1 font-semibold text-slate-300">
+                  <ShieldCheck
+                    className={`h-3 w-3 ${
+                      state.userProfile.merchFrozen
+                        ? 'text-rose-400'
+                        : (state.userProfile.spamStrikes || 0) > 0
+                        ? 'text-amber-400'
+                        : 'text-emerald-400'
+                    }`}
+                  />
+                  Trust:{' '}
+                  <span className="font-mono font-bold text-slate-100">
+                    {state.userProfile.trustScore ?? 100}%
+                  </span>
+                </span>
+                {state.userProfile.merchFrozen ? (
+                  <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-rose-300 border border-rose-500/40">
+                    MERCH FROZEN
+                  </span>
+                ) : (
+                  <span
+                    className={`font-mono font-semibold ${
+                      (state.userProfile.spamStrikes || 0) > 0 ? 'text-amber-300' : 'text-slate-400'
+                    }`}
+                  >
+                    Strikes: {state.userProfile.spamStrikes || 0}/3
+                  </span>
+                )}
               </div>
 
               <button
@@ -1089,6 +1250,7 @@ export default function App() {
                   onUpdateStatus={handleUpdateIssueStatus}
                   onVerifyFix={handleVerifyFix}
                   onEscalateNow={handleEscalateIssueNow}
+                  onCancelIssue={handleCancelIssue}
                   onUpvoteIssue={handleUpvoteIssue}
                   onOpenDocument={setModalDoc}
                 />

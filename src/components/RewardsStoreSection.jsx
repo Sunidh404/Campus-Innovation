@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertOctagon,
+  Award,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -8,12 +10,15 @@ import {
   Gift,
   Lock,
   Printer,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Ticket,
   X,
 } from 'lucide-react';
 import {
+  HERO_HOODIE_THEMES,
+  MERCH_SPONSORS,
   REWARDS_CATALOG,
   generateVoucherCode,
   getNextUnlockedOrTarget,
@@ -23,7 +28,6 @@ import MerchArtwork from './MerchArtwork.jsx';
 const FILTER_CHIPS = ['All', 'Apparel', 'Accessories', 'Bundles', 'Unlocked', 'Claimed'];
 
 function DeterministicQrSvg({ code = 'MMMUT-RW-0000' }) {
-  // Pure inline 9x9 deterministic verification matrix with corner finder squares
   const cells = [];
   let hash = 2166136261;
   for (let i = 0; i < code.length; i += 1) {
@@ -73,8 +77,7 @@ function DeterministicQrSvg({ code = 'MMMUT-RW-0000' }) {
 export function VoucherPassPrintModal({ voucher, institutionName, onClose }) {
   if (!voucher) return null;
   const reward = REWARDS_CATALOG.find((r) => r.id === voucher.rewardId);
-  const colorObj =
-    reward?.colors?.find((c) => c.name === voucher.color) || reward?.colors?.[0];
+  const sponsorName = voucher.sponsorName || reward?.sponsor?.name || 'Techsrijan';
 
   return (
     <div
@@ -112,13 +115,13 @@ export function VoucherPassPrintModal({ voucher, institutionName, onClose }) {
           <div className="flex items-start justify-between gap-4 border-b-2 border-slate-900 pb-4">
             <div>
               <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-emerald-700">
-                CIVIC REWARDS REDEMPTION PASS
+                CIVIC REWARDS REDEMPTION PASS · SAC DESK
               </p>
               <h4 className="mt-1 text-lg font-extrabold uppercase text-slate-950">
                 {institutionName || 'MMMUT Gorakhpur — Campus Innovation'}
               </h4>
               <p className="text-xs text-slate-600">
-                Pickup Desk: Student Activity Center (SAC) · Anti-Spam Verified Pool
+                Sponsored by <strong>{sponsorName}</strong> · Demo Showcase
               </p>
             </div>
             <DeterministicQrSvg code={voucher.code} />
@@ -142,6 +145,11 @@ export function VoucherPassPrintModal({ voucher, institutionName, onClose }) {
                 Merchandise Item
               </span>
               <span className="font-bold text-slate-900">{voucher.title}</span>
+              {voucher.editionLabel && (
+                <span className="block text-[11px] font-semibold text-emerald-800">
+                  Edition: {voucher.editionLabel}
+                </span>
+              )}
             </div>
             <div>
               <span className="block font-mono text-[10px] uppercase text-slate-500">
@@ -165,7 +173,7 @@ export function VoucherPassPrintModal({ voucher, institutionName, onClose }) {
             </div>
           </div>
 
-          <div className="mt-4 flex items-center justify-between border-t border-dashed border-slate-400 pt-3 text-[11px] text-slate-600">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-slate-400 pt-3 text-[11px] text-slate-600">
             <span>
               Claimed On:{' '}
               {new Date(voucher.claimedAt).toLocaleString('en-IN', {
@@ -174,7 +182,7 @@ export function VoucherPassPrintModal({ voucher, institutionName, onClose }) {
               })}
             </span>
             <span className="font-mono font-bold text-slate-800">
-              {colorObj?.name || voucher.color} · SAC VERIFIED
+              Sponsored by {sponsorName} · SAC VERIFIED
             </span>
           </div>
         </div>
@@ -192,6 +200,9 @@ export default function RewardsStoreSection({
 }) {
   const { userProfile, claimedRewards = [], institutionName } = state;
   const xp = userProfile?.xp || 0;
+  const spamStrikes = userProfile?.spamStrikes || 0;
+  const trustScore = typeof userProfile?.trustScore === 'number' ? userProfile.trustScore : 100;
+  const merchFrozen = Boolean(userProfile?.merchFrozen || spamStrikes >= 3 || trustScore < 50);
 
   const summary = useMemo(
     () => getNextUnlockedOrTarget(xp, claimedRewards),
@@ -206,7 +217,8 @@ export default function RewardsStoreSection({
     return map;
   }, [claimedRewards]);
 
-  // Per-reward selected color/size state
+  // Per-reward selected color/size + hero theme state
+  const [heroThemeId, setHeroThemeId] = useState('doom');
   const [selections, setSelections] = useState(() => {
     const init = {};
     for (const r of REWARDS_CATALOG) {
@@ -237,15 +249,26 @@ export default function RewardsStoreSection({
   };
 
   const openClaimModal = (reward) => {
+    if (merchFrozen) {
+      onNotify?.(
+        'Redemption Frozen — Multiple Fake Reports Detected. Contact Dean Student Welfare to appeal.',
+        'warn'
+      );
+      return;
+    }
     setClaimRecipient(userProfile.name || 'Ishita Sharma');
     setClaimHostel(`${userProfile.hostel || 'Hostel B'} · ${userProfile.branch || 'CSE'}`);
     setJustClaimedVoucher(null);
     setClaimingReward(reward);
   };
 
+  const heroReward = REWARDS_CATALOG.find((r) => r.featured) || REWARDS_CATALOG[3];
+  const activeHeroTheme =
+    HERO_HOODIE_THEMES.find((t) => t.id === heroThemeId) || HERO_HOODIE_THEMES[0];
+
   const handleConfirmClaim = (e) => {
     e.preventDefault();
-    if (!claimingReward) return;
+    if (!claimingReward || merchFrozen) return;
     if (claimedMap.has(claimingReward.id)) return;
     if (xp < claimingReward.xpRequired) return;
 
@@ -254,12 +277,23 @@ export default function RewardsStoreSection({
       size: claimingReward.sizes[0] || 'Standard',
     };
 
+    const isHero = claimingReward.id === heroReward.id;
+    const isDoomCard = claimingReward.id === 'rw-doom-hoodie';
+    const editionLabel = isHero
+      ? activeHeroTheme.editionLabel
+      : isDoomCard
+      ? 'Dr. Doom Special Edition (Marvel Theme)'
+      : '';
+
     const voucher = {
       rewardId: claimingReward.id,
       title: claimingReward.title,
       code: generateVoucherCode(claimingReward.id),
       size: sel.size,
-      color: sel.color,
+      color: isHero ? activeHeroTheme.name : sel.color,
+      theme: isHero ? activeHeroTheme.id : isDoomCard ? 'doom' : 'classic',
+      editionLabel,
+      sponsorName: claimingReward.sponsor?.name || 'Techsrijan',
       recipient: claimRecipient.trim() || userProfile.name || 'Student',
       hostel: claimHostel.trim() || userProfile.hostel || 'Campus Hostel',
       claimedAt: new Date().toISOString(),
@@ -286,13 +320,10 @@ export default function RewardsStoreSection({
     setTimeout(() => setCopiedCode(''), 1800);
   };
 
-  const heroReward = REWARDS_CATALOG.find((r) => r.featured) || REWARDS_CATALOG[3];
   const heroSel = selections[heroReward.id] || {
-    color: heroReward.colors[0].name,
+    color: activeHeroTheme.name,
     size: heroReward.sizes[0],
   };
-  const heroColorObj =
-    heroReward.colors.find((c) => c.name === heroSel.color) || heroReward.colors[0];
   const heroClaimed = claimedMap.get(heroReward.id);
   const heroUnlocked = xp >= heroReward.xpRequired;
   const heroPct = Math.min(100, Math.round((xp / heroReward.xpRequired) * 100));
@@ -354,6 +385,15 @@ export default function RewardsStoreSection({
               const reward = REWARDS_CATALOG.find((r) => r.id === v.rewardId);
               const colorObj =
                 reward?.colors?.find((c) => c.name === v.color) || reward?.colors?.[0];
+              const artThemeKey = v.theme || colorObj?.themeKey || 'classic';
+              const artPrimary =
+                v.theme && HERO_HOODIE_THEMES.find((t) => t.id === v.theme)?.primary ||
+                colorObj?.primary;
+              const artAccent =
+                v.theme && HERO_HOODIE_THEMES.find((t) => t.id === v.theme)?.accent ||
+                colorObj?.accent;
+              const sponsorLabel = v.sponsorName || reward?.sponsor?.name || 'Techsrijan';
+
               return (
                 <div
                   key={v.code}
@@ -364,20 +404,29 @@ export default function RewardsStoreSection({
                       <div className="w-24 shrink-0 overflow-hidden rounded-xl border border-white/10">
                         <MerchArtwork
                           type={reward?.artwork || 'hoodie'}
-                          primaryColor={colorObj?.primary}
-                          accentColor={colorObj?.accent}
+                          primaryColor={artPrimary}
+                          accentColor={artAccent}
+                          themeKey={artThemeKey}
                           className="h-20 w-full"
                         />
                       </div>
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
                             {v.status} at SAC Desk
+                          </span>
+                          <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-200">
+                            Sponsored by {sponsorLabel}
                           </span>
                         </div>
                         <h4 className="mt-1.5 text-sm font-extrabold text-white truncate">
                           {v.title}
                         </h4>
+                        {v.editionLabel && (
+                          <p className="text-[11px] font-semibold text-emerald-300">
+                            {v.editionLabel}
+                          </p>
+                        )}
                         <p className="mt-0.5 text-xs text-slate-300">
                           {v.color} · Size <span className="font-mono font-bold">{v.size}</span>
                         </p>
@@ -395,7 +444,6 @@ export default function RewardsStoreSection({
                     </div>
                   </div>
 
-                  {/* Perforated Divider */}
                   <div className="my-4 border-t border-dashed border-white/15" />
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -448,18 +496,46 @@ export default function RewardsStoreSection({
 
   return (
     <div className="space-y-6">
+      {/* Redemption Frozen Banner if 3 Strikes or Trust < 50% */}
+      {merchFrozen && (
+        <div className="glass-card rounded-2xl border-rose-500/55 bg-rose-950/35 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <AlertOctagon className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
+              <div>
+                <p className="text-xs font-extrabold uppercase tracking-wider text-rose-300">
+                  Redemption Frozen — Multiple Fake Reports Detected
+                </p>
+                <p className="mt-0.5 text-xs text-rose-100/90">
+                  Trust Score dropped to <strong>{trustScore}%</strong> ({spamStrikes}/3 spam strikes).
+                  New merch claims are locked. Contact Dean Student Welfare to appeal or click Reset Demo Data.
+                </p>
+              </div>
+            </div>
+            <span className="rounded-lg border border-rose-500/50 bg-rose-500/20 px-3 py-1 font-mono text-xs font-bold text-rose-200">
+              MERCH FROZEN
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Top KPI / Transparency Strip */}
       <div className="glass-card rounded-2xl p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3 mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-3 mb-3">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-emerald-400" />
             <span className="text-xs font-bold text-white">
               Milestone Rewards — Claiming NEVER deducts Lifetime Civic XP
             </span>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/35 bg-indigo-500/15 px-3 py-0.5 font-mono text-[10px] font-bold text-indigo-200">
-            Anti-Spam Verified Pool · Demo Merch Edition
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-emerald-200">
+              Anti-Spam Shield · Trust {trustScore}% · Strikes {spamStrikes}/3
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/35 bg-indigo-500/15 px-3 py-0.5 font-mono text-[10px] font-bold text-indigo-200">
+              Anti-Spam Verified Pool · Demo Merch Edition
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -472,7 +548,7 @@ export default function RewardsStoreSection({
           <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
             <span className="text-[11px] text-emerald-200">Ready to Claim</span>
             <p className="mt-1 font-mono text-xl font-extrabold text-emerald-300 tabular-nums">
-              {summary.claimableCount}
+              {merchFrozen ? 0 : summary.claimableCount}
             </p>
           </div>
           <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3">
@@ -497,7 +573,52 @@ export default function RewardsStoreSection({
         </div>
       </div>
 
-      {/* Featured Hero Card: 1,000 XP Signature Hoodie */}
+      {/* Powered By — Merch Sponsors & Funding Model Strip */}
+      <div className="glass-card rounded-2xl border-cyan-500/25 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div className="flex items-center gap-2">
+            <Award className="h-4 w-4 text-amber-400" />
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">
+              Powered By — Merch Sponsors &amp; Funding Model
+            </h3>
+          </div>
+          <span className="rounded border border-white/10 bg-[#080D18] px-2 py-0.5 font-mono text-[10px] text-slate-400">
+            Demo Sponsor Concept
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {MERCH_SPONSORS.map((sp) => (
+            <span
+              key={sp.name}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#080D18]/90 px-3 py-1.5 text-xs font-semibold text-slate-100"
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  sp.tone === 'emerald'
+                    ? 'bg-emerald-400'
+                    : sp.tone === 'cyan'
+                    ? 'bg-cyan-400'
+                    : sp.tone === 'indigo'
+                    ? 'bg-indigo-400'
+                    : sp.tone === 'amber'
+                    ? 'bg-amber-400'
+                    : 'bg-slate-400'
+                }`}
+              />
+              {sp.name}
+              <span className="text-[10px] font-normal text-slate-400">({sp.role})</span>
+            </span>
+          ))}
+        </div>
+
+        <p className="mt-2.5 text-[11px] text-slate-400">
+          0% Student Cost — Merch funded via festival/brand sponsor slots, alumni civic pool &amp;
+          zero-cost partner coupons. Add your brand here!
+        </p>
+      </div>
+
+      {/* Featured Hero Card: 1,000 XP Signature Hoodie with 5-Theme Marvel Switcher */}
       <div className="glass-card relative overflow-hidden rounded-2xl border-emerald-500/35 p-6">
         <div
           className="pointer-events-none absolute -left-16 -top-16 h-56 w-56 rounded-full bg-emerald-500/12 blur-3xl"
@@ -513,9 +634,10 @@ export default function RewardsStoreSection({
             <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#080D18]/90 p-3">
               <MerchArtwork
                 type={heroReward.artwork}
-                primaryColor={heroColorObj.primary}
-                accentColor={heroColorObj.accent}
-                className="h-48 w-full"
+                primaryColor={activeHeroTheme.primary}
+                accentColor={activeHeroTheme.accent}
+                themeKey={activeHeroTheme.id}
+                className="h-52 w-full"
               />
             </div>
           </div>
@@ -528,64 +650,81 @@ export default function RewardsStoreSection({
               <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-300">
                 {heroReward.xpRequired.toLocaleString()} XP
               </span>
+              <span className="rounded-full border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-200">
+                {heroReward.sponsor.tagline}
+              </span>
+              {activeHeroTheme.isMarvel && (
+                <span className="rounded-full border border-white/15 bg-white/[0.05] px-2.5 py-0.5 font-mono text-[10px] text-slate-300">
+                  Fan-Inspired Theme · Demo Showcase
+                </span>
+              )}
             </div>
 
             <div>
               <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
                 {heroReward.title}
               </h2>
+              <p className="mt-0.5 text-xs font-bold text-emerald-300">
+                {activeHeroTheme.subtitle}
+              </p>
               <p className="mt-1.5 text-xs sm:text-sm text-slate-300 leading-relaxed">
-                {heroReward.description}
+                {activeHeroTheme.description}
               </p>
             </div>
 
-            {/* Interactive Color Swatches & Size Chips */}
-            <div className="flex flex-wrap items-center gap-5">
-              <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                  Colorway: <span className="text-slate-200">{heroSel.color}</span>
-                </span>
-                <div className="flex items-center gap-2">
-                  {heroReward.colors.map((c) => {
-                    const active = heroSel.color === c.name;
-                    return (
-                      <button
-                        key={c.name}
-                        type="button"
-                        onClick={() => setRewardOption(heroReward.id, { color: c.name })}
-                        title={c.name}
-                        className={`h-7 w-7 rounded-full border-2 transition ${
-                          active
-                            ? 'border-emerald-400 scale-110 shadow-[0_0_12px_rgba(16,185,129,0.7)]'
-                            : 'border-white/20 hover:border-white/45'
-                        }`}
-                        style={{ backgroundColor: c.primary }}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                  Size
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {heroReward.sizes.map((sz) => (
+            {/* 5-Theme Marvel + Classic Switcher */}
+            <div>
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                Edition Theme: <span className="text-emerald-300">{activeHeroTheme.name}</span>
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {HERO_HOODIE_THEMES.map((theme) => {
+                  const active = theme.id === activeHeroTheme.id;
+                  return (
                     <button
-                      key={sz}
+                      key={theme.id}
                       type="button"
-                      onClick={() => setRewardOption(heroReward.id, { size: sz })}
-                      className={`rounded-lg border px-2.5 py-1 font-mono text-xs font-bold transition ${
-                        heroSel.size === sz
-                          ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                          : 'border-white/10 bg-[#080D18] text-slate-400 hover:text-white'
+                      onClick={() => {
+                        setHeroThemeId(theme.id);
+                        setRewardOption(heroReward.id, { color: theme.name });
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                        active
+                          ? 'border-emerald-400 bg-emerald-500/20 text-white shadow-[0_0_16px_-4px_rgba(16,185,129,0.65)]'
+                          : 'border-white/10 bg-[#080D18] text-slate-300 hover:border-white/25'
                       }`}
                     >
-                      {sz}
+                      <span
+                        className="h-3 w-3 rounded-full border border-white/30"
+                        style={{ backgroundColor: theme.primary }}
+                      />
+                      {theme.shortLabel}
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Size Chips */}
+            <div>
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                Size
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {heroReward.sizes.map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => setRewardOption(heroReward.id, { size: sz })}
+                    className={`rounded-lg border px-2.5 py-1 font-mono text-xs font-bold transition ${
+                      heroSel.size === sz
+                        ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                        : 'border-white/10 bg-[#080D18] text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {sz}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -615,6 +754,11 @@ export default function RewardsStoreSection({
                     <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                     Claimed ✓ · View Voucher ({heroClaimed.code})
                   </button>
+                ) : merchFrozen ? (
+                  <span className="inline-flex items-center gap-2 rounded-xl border border-rose-500/45 bg-rose-500/15 px-4 py-2.5 text-xs font-bold text-rose-200">
+                    <ShieldAlert className="h-4 w-4" />
+                    Claiming Locked (Merch Frozen)
+                  </span>
                 ) : heroUnlocked ? (
                   <button
                     type="button"
@@ -622,7 +766,7 @@ export default function RewardsStoreSection({
                     className="btn-primary inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs"
                   >
                     <Gift className="h-4 w-4" />
-                    Claim Free Hoodie
+                    Claim Free Hoodie ({activeHeroTheme.shortLabel})
                   </button>
                 ) : (
                   <span className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#080D18] px-4 py-2.5 text-xs font-semibold text-slate-400">
@@ -690,15 +834,21 @@ export default function RewardsStoreSection({
         </div>
       )}
 
-      {/* Responsive Merch Catalog Grid */}
+      {/* Responsive Merch Catalog Grid (All 7 Drops including Dr. Doom Collector Edition) */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {filteredCatalog.map((reward) => {
+          const isHeroItem = reward.id === heroReward.id;
           const sel = selections[reward.id] || {
             color: reward.colors[0]?.name,
             size: reward.sizes[0],
           };
           const colorObj =
             reward.colors.find((c) => c.name === sel.color) || reward.colors[0];
+          const artThemeKey = isHeroItem
+            ? activeHeroTheme.id
+            : colorObj?.themeKey || 'classic';
+          const artPrimary = isHeroItem ? activeHeroTheme.primary : colorObj?.primary;
+          const artAccent = isHeroItem ? activeHeroTheme.accent : colorObj?.accent;
           const claimed = claimedMap.get(reward.id);
           const unlocked = xp >= reward.xpRequired;
           const pct = Math.min(100, Math.round((xp / reward.xpRequired) * 100));
@@ -707,25 +857,36 @@ export default function RewardsStoreSection({
             <div
               key={reward.id}
               className={`glass-card glass-card-hover flex flex-col justify-between rounded-2xl p-4 ${
-                unlocked && !claimed ? 'border-emerald-500/40' : ''
+                reward.isMarvelCollector
+                  ? 'border-emerald-400/45 bg-gradient-to-b from-emerald-950/20 to-[#0D1526]/80'
+                  : unlocked && !claimed
+                  ? 'border-emerald-500/40'
+                  : ''
               }`}
             >
               <div>
                 <div className="overflow-hidden rounded-xl border border-white/10 bg-[#080D18]">
                   <MerchArtwork
                     type={reward.artwork}
-                    primaryColor={colorObj?.primary}
-                    accentColor={colorObj?.accent}
+                    primaryColor={artPrimary}
+                    accentColor={artAccent}
+                    themeKey={artThemeKey}
                     className="h-36 w-full"
                   />
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold text-slate-300">
                       {reward.category}
                     </span>
-                    <span className="rounded border border-indigo-500/35 bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold text-indigo-200">
+                    <span
+                      className={`rounded border px-2 py-0.5 font-mono text-[10px] font-bold ${
+                        reward.isMarvelCollector
+                          ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                          : 'border-indigo-500/35 bg-indigo-500/15 text-indigo-200'
+                      }`}
+                    >
                       {reward.tag}
                     </span>
                   </div>
@@ -735,26 +896,47 @@ export default function RewardsStoreSection({
                 </div>
 
                 <h4 className="mt-2 text-sm font-bold text-white leading-snug">{reward.title}</h4>
+                {reward.isMarvelCollector && (
+                  <p className="mt-0.5 text-[11px] font-semibold text-emerald-300">
+                    {reward.tierLabel} · Fan-Inspired Demo Showcase
+                  </p>
+                )}
                 <p className="mt-1 text-xs text-slate-400 leading-relaxed">{reward.description}</p>
+
+                {/* Sponsor Pill on Every Card */}
+                {reward.sponsor && (
+                  <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-cyan-500/25 bg-cyan-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-cyan-200">
+                    <span>{reward.sponsor.tagline}</span>
+                    <span className="text-slate-400 font-normal">· Demo</span>
+                  </div>
+                )}
 
                 {/* Swatches & Size selector */}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
                   <div className="flex items-center gap-1.5">
-                    {reward.colors.map((c) => (
-                      <button
-                        key={c.name}
-                        type="button"
-                        onClick={() => setRewardOption(reward.id, { color: c.name })}
-                        title={c.name}
-                        className={`h-5 w-5 rounded-full border-2 transition ${
-                          sel.color === c.name
-                            ? 'border-emerald-400 scale-110'
-                            : 'border-white/20'
-                        }`}
-                        style={{ backgroundColor: c.primary }}
-                      />
-                    ))}
-                    <span className="ml-1 text-[10px] text-slate-400">{sel.color}</span>
+                    {reward.colors.map((c) => {
+                      const active = isHeroItem
+                        ? activeHeroTheme.name === c.name
+                        : sel.color === c.name;
+                      return (
+                        <button
+                          key={c.name}
+                          type="button"
+                          onClick={() => {
+                            setRewardOption(reward.id, { color: c.name });
+                            if (isHeroItem && c.themeKey) setHeroThemeId(c.themeKey);
+                          }}
+                          title={c.name}
+                          className={`h-5 w-5 rounded-full border-2 transition ${
+                            active ? 'border-emerald-400 scale-110' : 'border-white/20'
+                          }`}
+                          style={{ backgroundColor: c.primary }}
+                        />
+                      );
+                    })}
+                    <span className="ml-1 text-[10px] text-slate-400 truncate max-w-[110px]">
+                      {isHeroItem ? activeHeroTheme.shortLabel : sel.color}
+                    </span>
                   </div>
 
                   <select
@@ -799,6 +981,11 @@ export default function RewardsStoreSection({
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
                     Claimed ✓ · View Voucher
                   </button>
+                ) : merchFrozen ? (
+                  <div className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300">
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                    Merch Frozen
+                  </div>
                 ) : unlocked ? (
                   <button
                     type="button"
@@ -832,9 +1019,16 @@ export default function RewardsStoreSection({
           >
             <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-4">
               <div>
-                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-400">
-                  Free Milestone Claim · Zero XP Deducted
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                    Free Milestone Claim · Zero XP Deducted
+                  </span>
+                  {claimingReward.sponsor && (
+                    <span className="rounded bg-cyan-500/15 px-2 py-0.5 text-[10px] font-semibold text-cyan-200">
+                      {claimingReward.sponsor.tagline}
+                    </span>
+                  )}
+                </div>
                 <h3 className="mt-1 text-base font-extrabold text-white">
                   {claimingReward.title}
                 </h3>
@@ -861,7 +1055,8 @@ export default function RewardsStoreSection({
                     {justClaimedVoucher.code}
                   </p>
                   <p className="mt-1 text-xs text-slate-400">
-                    {justClaimedVoucher.color} · Size {justClaimedVoucher.size} · Student Activity Center (SAC) Desk
+                    {justClaimedVoucher.color} · Size {justClaimedVoucher.size} · Sponsored by{' '}
+                    {justClaimedVoucher.sponsorName}
                   </p>
                 </div>
                 <div className="flex flex-wrap justify-center gap-2 pt-2">
@@ -888,6 +1083,7 @@ export default function RewardsStoreSection({
             ) : (
               <form onSubmit={handleConfirmClaim} className="mt-4 space-y-4">
                 {(() => {
+                  const isHeroClaim = claimingReward.id === heroReward.id;
                   const sel = selections[claimingReward.id] || {
                     color: claimingReward.colors[0].name,
                     size: claimingReward.sizes[0],
@@ -900,8 +1096,9 @@ export default function RewardsStoreSection({
                       <div className="overflow-hidden rounded-xl border border-white/10 bg-[#080D18]">
                         <MerchArtwork
                           type={claimingReward.artwork}
-                          primaryColor={colorObj.primary}
-                          accentColor={colorObj.accent}
+                          primaryColor={isHeroClaim ? activeHeroTheme.primary : colorObj.primary}
+                          accentColor={isHeroClaim ? activeHeroTheme.accent : colorObj.accent}
+                          themeKey={isHeroClaim ? activeHeroTheme.id : colorObj.themeKey || 'classic'}
                           className="h-36 w-full"
                         />
                       </div>
@@ -909,21 +1106,39 @@ export default function RewardsStoreSection({
                       <div className="grid grid-cols-2 gap-3">
                         <div>
                           <label className="mb-1 block text-xs font-medium text-slate-300">
-                            Colorway
+                            {isHeroClaim ? 'Edition Theme' : 'Colorway'}
                           </label>
-                          <select
-                            value={sel.color}
-                            onChange={(e) =>
-                              setRewardOption(claimingReward.id, { color: e.target.value })
-                            }
-                            className="inset-control w-full rounded-xl px-3 py-2 text-xs text-slate-100"
-                          >
-                            {claimingReward.colors.map((c) => (
-                              <option key={c.name} value={c.name} className="bg-[#090F1D]">
-                                {c.name}
-                              </option>
-                            ))}
-                          </select>
+                          {isHeroClaim ? (
+                            <select
+                              value={activeHeroTheme.id}
+                              onChange={(e) => {
+                                const t = HERO_HOODIE_THEMES.find((x) => x.id === e.target.value);
+                                setHeroThemeId(e.target.value);
+                                if (t) setRewardOption(claimingReward.id, { color: t.name });
+                              }}
+                              className="inset-control w-full rounded-xl px-3 py-2 text-xs text-slate-100"
+                            >
+                              {HERO_HOODIE_THEMES.map((t) => (
+                                <option key={t.id} value={t.id} className="bg-[#090F1D]">
+                                  {t.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <select
+                              value={sel.color}
+                              onChange={(e) =>
+                                setRewardOption(claimingReward.id, { color: e.target.value })
+                              }
+                              className="inset-control w-full rounded-xl px-3 py-2 text-xs text-slate-100"
+                            >
+                              {claimingReward.colors.map((c) => (
+                                <option key={c.name} value={c.name} className="bg-[#090F1D]">
+                                  {c.name}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                         </div>
                         <div>
                           <label className="mb-1 block text-xs font-medium text-slate-300">
@@ -976,7 +1191,8 @@ export default function RewardsStoreSection({
                 </div>
 
                 <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/5 px-3 py-2 text-[11px] text-cyan-200">
-                  Pickup Location: <strong>Student Activity Center (SAC) Desk</strong>
+                  Pickup Location: <strong>Student Activity Center (SAC) Desk</strong> ·{' '}
+                  {claimingReward.sponsor?.badge || 'Demo Sponsor Showcase'}
                 </div>
 
                 <button
