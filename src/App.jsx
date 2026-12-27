@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Award,
-  Bot,
   Building2,
   ClipboardList,
+  Command,
   Cpu,
   Flame,
   LayoutDashboard,
@@ -11,7 +11,8 @@ import {
   Menu,
   PlusCircle,
   RotateCcw,
-  ShieldCheck,
+  Search,
+  ShieldAlert,
   Sparkles,
   UserCheck,
   X,
@@ -23,6 +24,7 @@ import {
   DEFAULT_RULES,
   checkAiEngineStatus,
   escalateSingleIssue,
+  getSlaRemainingInfo,
   simulateSlaAdvance,
   upgradeSafetyTickets,
 } from './lib/agentEngine.js';
@@ -33,6 +35,8 @@ import ResourcesView from './components/ResourcesView.jsx';
 import AutomationLabView from './components/AutomationLabView.jsx';
 import LeaderboardView from './components/LeaderboardView.jsx';
 import DocumentPreviewModal from './components/DocumentPreviewModal.jsx';
+import CommandPalette from './components/CommandPalette.jsx';
+import ToastStack, { CelebrationBurst } from './components/ToastStack.jsx';
 
 const STORAGE_KEY = 'campus_innovation_state_v1';
 
@@ -47,7 +51,6 @@ function loadInitialState() {
     const freshSeed = createSeedState();
     let nextState = parsed;
 
-    // Migrate legacy default campus header cleanly while preserving user-edited institution names
     const legacyDefaults = [
       '',
       'National Institute of Technology — Innovation Campus',
@@ -60,7 +63,6 @@ function loadInitialState() {
       };
     }
 
-    // One-time non-destructive backfill of CP-2026-109..114 for existing browser sessions
     if ((nextState.seedRevision || 1) < 2) {
       const existingIds = new Set(nextState.issues.map((i) => i.id));
       const newSeedIssues = freshSeed.issues.filter((i) => !existingIds.has(i.id));
@@ -71,12 +73,13 @@ function loadInitialState() {
       };
     }
 
-    // Sync expanded RULE-001 safety/wildlife & tightened RULE-006 keywords into stored rules while keeping custom SLA/priority edits
     const defaultSafetyRule = DEFAULT_RULES[0];
     const defaultHostelRule = DEFAULT_RULES.find((r) => r.id === 'RULE-006');
     const syncedRules = nextState.rules.map((r) => {
       if (r.id === 'RULE-001') {
-        const mergedKeywords = Array.from(new Set([...(r.keywords || []), ...defaultSafetyRule.keywords]));
+        const mergedKeywords = Array.from(
+          new Set([...(r.keywords || []), ...defaultSafetyRule.keywords])
+        );
         return {
           ...r,
           name: defaultSafetyRule.name,
@@ -94,7 +97,6 @@ function loadInitialState() {
       return r;
     });
 
-    // Safely upgrade any non-resolved legacy safety/wildlife tickets (e.g. snake intrusion) to P1 RULE-001
     const { updatedIssues } = upgradeSafetyTickets(nextState.issues, syncedRules);
 
     return {
@@ -116,33 +118,85 @@ const NAV_ITEMS = [
   { id: 'leaderboard', label: 'Civic Karma & Quests', sub: 'Track 03 Showcase', icon: Award },
 ];
 
+function getRoleAccent(roleId) {
+  if (roleId === 'student') {
+    return {
+      dot: 'bg-emerald-400',
+      border: 'border-emerald-500/35',
+      text: 'text-emerald-300',
+      strip: 'from-emerald-500 via-cyan-500 to-indigo-500',
+    };
+  }
+  if (roleId === 'Chief Proctor') {
+    return {
+      dot: 'bg-rose-400',
+      border: 'border-rose-500/40',
+      text: 'text-rose-300',
+      strip: 'from-rose-500 via-amber-500 to-rose-500',
+    };
+  }
+  if (roleId === 'Hostel Warden' || roleId === 'Mess Committee Lead') {
+    return {
+      dot: 'bg-amber-400',
+      border: 'border-amber-500/40',
+      text: 'text-amber-300',
+      strip: 'from-amber-500 via-orange-500 to-amber-400',
+    };
+  }
+  if (roleId === 'Dean Student Welfare' || roleId === 'all_authorities') {
+    return {
+      dot: 'bg-indigo-400',
+      border: 'border-indigo-500/40',
+      text: 'text-indigo-300',
+      strip: 'from-indigo-500 via-cyan-500 to-indigo-500',
+    };
+  }
+  return {
+    dot: 'bg-cyan-400',
+    border: 'border-cyan-500/40',
+    text: 'text-cyan-300',
+    strip: 'from-cyan-500 via-emerald-500 to-cyan-500',
+  };
+}
+
 export default function App() {
   const [state, setState] = useState(loadInitialState);
   const [activeTab, setActiveTab] = useState('overview');
   const [viewAsRole, setViewAsRole] = useState('student');
   const [simpleView, setSimpleView] = useState(false);
-  const [aiStatus, setAiStatus] = useState('deterministic'); // 'gemini' | 'deterministic'
+  const [aiStatus, setAiStatus] = useState('deterministic');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [prefillScenario, setPrefillScenario] = useState(null);
+  const [focusedIssueId, setFocusedIssueId] = useState(null);
+  const [boardPresetFilter, setBoardPresetFilter] = useState(null);
   const [modalDoc, setModalDoc] = useState(null);
-  const [toast, setToast] = useState(null);
+  const [toasts, setToasts] = useState([]);
+  const [celebrationKey, setCelebrationKey] = useState(0);
   const [lastSimMessage, setLastSimMessage] = useState('');
 
   useEffect(() => {
     checkAiEngineStatus().then((status) => {
-      if (status?.mode === 'gemini') {
-        setAiStatus('gemini');
-      } else {
-        setAiStatus('deterministic');
-      }
+      setAiStatus(status?.mode === 'gemini' ? 'gemini' : 'deterministic');
     });
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Quota guard: strip large photo attachments from older tickets before retrying
       try {
         const trimmed = {
           ...state,
@@ -160,12 +214,17 @@ export default function App() {
     }
   }, [state]);
 
-  const showToast = (message) => {
-    setToast(message);
+  const showToast = useCallback((message, tone = 'info') => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, message, tone }]);
     setTimeout(() => {
-      setToast((current) => (current === message ? null : current));
-    }, 3600);
-  };
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3800);
+  }, []);
+
+  const triggerCelebration = useCallback(() => {
+    setCelebrationKey((k) => k + 1);
+  }, []);
 
   const applyXpAndStats = (prev, xpDelta, statDelta = {}, leaderboardDeltas = {}) => {
     const nextStats = { ...prev.userProfile.stats };
@@ -197,9 +256,21 @@ export default function App() {
     const fresh = createSeedState();
     setState(fresh);
     setViewAsRole('student');
+    setBoardPresetFilter(null);
+    setFocusedIssueId(null);
     setLastSimMessage('');
     setModalDoc(null);
-    showToast('Demo data reset cleanly to initial hackathon seed state.');
+    setConfirmReset(false);
+    showToast('Demo Data Reset — 14 campus tickets & schedules restored.', 'success');
+  };
+
+  const handleResetClick = () => {
+    if (!confirmReset) {
+      setConfirmReset(true);
+      setTimeout(() => setConfirmReset(false), 3500);
+      return;
+    }
+    handleResetDemo();
   };
 
   const handleChangeViewAsRole = (nextRole) => {
@@ -208,7 +279,7 @@ export default function App() {
       setSimpleView(false);
       setActiveTab('issues');
       const roleLabel = AUTHORITY_ROLES.find((r) => r.id === nextRole)?.label || nextRole;
-      showToast(`Switched to Authority Portal: ${roleLabel}`);
+      showToast(`Authority Portal: Viewing as ${roleLabel}`);
     } else {
       showToast('Switched back to Student View');
     }
@@ -224,6 +295,22 @@ export default function App() {
   const handleLaunchScenario = (scenario) => {
     setPrefillScenario(scenario);
     setActiveTab('submit');
+  };
+
+  const handleOpenTicket = (ticketId) => {
+    setSimpleView(false);
+    setFocusedIssueId(ticketId);
+    setActiveTab('issues');
+  };
+
+  const handleNavigateWithPreset = (tab, preset = null) => {
+    if (tab === 'issues' && preset) {
+      setBoardPresetFilter(preset);
+    } else if (tab === 'issues') {
+      setBoardPresetFilter(null);
+    }
+    setSimpleView(false);
+    setActiveTab(tab);
   };
 
   const handleCreateIssue = (formInput, triageResult) => {
@@ -284,7 +371,10 @@ export default function App() {
       ...applyXpAndStats(prev, 20, { submitted: 1, messSubmitted: isMess }),
     }));
 
-    showToast(`Ticket ${newIssue.id} dispatched to ${newIssue.assignedRole} (+20 XP)`);
+    showToast(
+      `Ticket ${newIssue.id} dispatched to ${newIssue.assignedRole} (+20 XP)`,
+      'success'
+    );
   };
 
   const handleUpvoteDuplicate = (issueId) => {
@@ -322,7 +412,8 @@ export default function App() {
         ...applyXpAndStats(prev, 25, { duplicatesPrevented: 1 }, { duplicatesSaved: 1 }),
       };
     });
-    showToast(`Merged & upvoted ${issueId}! +25 Civic Karma XP awarded.`);
+    triggerCelebration();
+    showToast(`Merged & upvoted ${issueId}! +25 Civic Karma XP awarded.`, 'success');
   };
 
   const handleUpvoteIssue = (issueId) => {
@@ -352,7 +443,7 @@ export default function App() {
         activityLog: [act, ...prev.activityLog],
       };
     });
-    showToast(`${issueId} updated to ${newStatus}`);
+    showToast(`${issueId} marked ${newStatus}`, newStatus === 'Resolved' ? 'success' : 'info');
   };
 
   const handleVerifyFix = (issueId) => {
@@ -376,7 +467,8 @@ export default function App() {
         ...applyXpAndStats(prev, 30, { verifiedCount: 1 }, { issuesVerified: 1 }),
       };
     });
-    showToast(`Fix verified for ${issueId}! +30 Civic Karma XP awarded.`);
+    triggerCelebration();
+    showToast(`Fix Verified (+30 XP) — ${issueId} closed!`, 'success');
   };
 
   const handleEscalateIssueNow = (issueId) => {
@@ -384,7 +476,10 @@ export default function App() {
       const target = prev.issues.find((i) => i.id === issueId);
       if (!target || target.status === 'Resolved' || target.status === 'Verified') return prev;
       const { updatedIssue, memo, notif, act } = escalateSingleIssue(target, prev.institutionName);
-      showToast(`${issueId} escalated to ${updatedIssue.assignedRole}; Escalation Memo ${memo.id} generated.`);
+      showToast(
+        `Escalated ${issueId} to ${updatedIssue.assignedRole} — Memo ${memo.id} issued`,
+        'warn'
+      );
       return {
         ...prev,
         issues: prev.issues.map((i) => (i.id === issueId ? updatedIssue : i)),
@@ -401,10 +496,10 @@ export default function App() {
       const sim = simulateSlaAdvance(prev.issues, hours, prev.institutionName);
       const summaryMsg =
         sim.newlyEscalated.length > 0
-          ? `Simulated +${hours}h: Auto-escalated ${sim.newlyEscalated.length} ticket(s) (${sim.newlyEscalated.join(', ')}) & issued Escalation Memo(s)!`
-          : `Simulated +${hours}h: SLA deadlines shifted; all active tickets still within threshold.`;
+          ? `SLA Advanced +${hours}h — ${sim.newlyEscalated.length} ticket(s) escalated (${sim.newlyEscalated.join(', ')})`
+          : `SLA Advanced +${hours}h — deadlines shifted; all active tickets within threshold.`;
       setLastSimMessage(summaryMsg);
-      showToast(summaryMsg);
+      showToast(summaryMsg, sim.newlyEscalated.length > 0 ? 'warn' : 'info');
 
       return {
         ...prev,
@@ -445,7 +540,8 @@ export default function App() {
         ...applyXpAndStats(prev, 15, { labsManaged: 1 }),
       };
     });
-    showToast(`Booked ${booking.resourceName} (+15 XP)`);
+    triggerCelebration();
+    showToast(`Booking Confirmed — ${booking.resourceName} (+15 XP)`, 'success');
   };
 
   const handleReleaseBooking = (bookingId) => {
@@ -466,7 +562,8 @@ export default function App() {
         ...applyXpAndStats(prev, 20, { labsManaged: 1 }),
       };
     });
-    showToast(`Slot released early for peers! +20 Civic Karma XP awarded.`);
+    triggerCelebration();
+    showToast(`Slot Released (+20 XP) — returned to campus pool!`, 'success');
   };
 
   const handleUpdateRule = (ruleId, patch) => {
@@ -497,121 +594,184 @@ export default function App() {
         activityLog: [act, ...prev.activityLog],
       };
     });
-    showToast(`Quest claimed! +${quest.xpReward} Civic Karma XP!`);
+    triggerCelebration();
+    showToast(`Quest Claimed! +${quest.xpReward} Civic Karma XP unlocked.`, 'success');
   };
 
   const levelInfo = getLevelInfo(state.userProfile.xp);
   const currentNav = NAV_ITEMS.find((n) => n.id === activeTab) || NAV_ITEMS[0];
+  const roleAccent = getRoleAccent(viewAsRole);
+  const activeRoleLabel = AUTHORITY_ROLES.find((r) => r.id === viewAsRole)?.label || viewAsRole;
+
+  const { activeUnverifiedCount, hasBreachedP1 } = useMemo(() => {
+    const unverified = state.issues.filter((i) => i.status !== 'Verified');
+    const breachedP1 = state.issues.some(
+      (i) =>
+        i.priority === 'P1' &&
+        i.status !== 'Resolved' &&
+        i.status !== 'Verified' &&
+        getSlaRemainingInfo(i.slaDeadline, i.status).breached
+    );
+    return { activeUnverifiedCount: unverified.length, hasBreachedP1: breachedP1 };
+  }, [state.issues]);
 
   return (
-    <div className="min-h-screen bg-[#090d16] text-slate-100 flex">
-      {/* Desktop Sidebar (hidden in Simple View) */}
+    <div className="telemetry-canvas min-h-screen text-slate-100 flex">
+      {/* Desktop Sidebar */}
       {!simpleView && (
-        <aside className="no-print hidden lg:flex lg:w-72 lg:flex-col lg:fixed lg:inset-y-0 border-r border-slate-800/90 bg-[#0b1120]">
-        <div className="flex items-center gap-3 border-b border-slate-800/90 px-5 py-4">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-emerald-500 text-slate-950 shadow-lg shadow-teal-500/20">
-            <Bot className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-base font-extrabold tracking-tight text-slate-100">
-                Campus Innovation
-              </span>
-              <span className="rounded bg-teal-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-teal-300">
-                AI
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400">Prompt Paradox · Tracks 01–03</p>
-          </div>
-        </div>
-
-        <nav className="flex-1 space-y-1.5 p-4 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left transition ${
-                  active
-                    ? 'border border-teal-500/40 bg-teal-500/15 text-teal-200'
-                    : 'border border-transparent text-slate-400 hover:bg-slate-900 hover:text-slate-100'
-                }`}
+        <aside className="no-print hidden lg:flex lg:w-72 lg:flex-col lg:fixed lg:inset-y-0 border-r border-white/[0.075] bg-[#090F1D]/92 backdrop-blur-xl z-30">
+          {/* Brand Header */}
+          <div className="flex items-center gap-3 border-b border-white/[0.07] px-5 py-4">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-400/40 bg-gradient-to-br from-emerald-400/20 via-cyan-400/15 to-indigo-500/20 shadow-[0_0_20px_-4px_rgba(16,185,129,0.4)]">
+              <svg
+                viewBox="0 0 24 24"
+                className="h-5 w-5 text-emerald-300"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               >
-                <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-teal-400' : 'text-slate-500'}`} />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold truncate">{item.label}</div>
-                  <div className="text-[10px] text-slate-500 truncate">{item.sub}</div>
-                </div>
-                {item.id === 'issues' && (
-                  <span className="rounded-full bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-300">
-                    {state.issues.filter((i) => i.status !== 'Verified').length}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+                <path d="M12 2L2 7l10 5 10-5-10-5z" />
+                <path d="M2 17l10 5 10-5" />
+                <path d="M2 12l10 5 10-5" />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[15px] font-extrabold tracking-tight text-white truncate">
+                  Campus Innovation
+                </span>
+                <span className="rounded border border-cyan-400/35 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-cyan-300">
+                  AI
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400 truncate">Prompt Paradox · Tracks 01–03</p>
+            </div>
+          </div>
 
-        {/* Bottom Sidebar: View As Role Switcher + User XP + Reset Demo */}
-        <div className="border-t border-slate-800/90 p-4 space-y-3">
-          <div className="rounded-xl border border-amber-500/30 bg-slate-950/80 p-2.5">
-            <label className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
-              <UserCheck className="h-3 w-3" />
-              View As Role
-            </label>
-            <select
-              value={viewAsRole}
-              onChange={(e) => handleChangeViewAsRole(e.target.value)}
-              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:border-teal-500 focus:outline-none"
+          {/* Navigation Items */}
+          <nav className="flex-1 space-y-1 p-3.5 overflow-y-auto">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (item.id !== 'issues') setBoardPresetFilter(null);
+                    setActiveTab(item.id);
+                  }}
+                  className={`relative flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left transition-all ${
+                    active
+                      ? 'bg-gradient-to-r from-emerald-500/15 via-cyan-500/10 to-transparent border border-emerald-500/30 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                      : 'border border-transparent text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
+                  }`}
+                >
+                  {active && (
+                    <span
+                      className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-gradient-to-b from-emerald-400 to-cyan-400 shadow-[0_0_10px_rgba(16,185,129,0.85)]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${active ? 'text-emerald-400' : 'text-slate-500'}`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold truncate">{item.label}</div>
+                    <div className="text-[10px] text-slate-500 truncate">{item.sub}</div>
+                  </div>
+                  {item.id === 'issues' && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
+                        hasBreachedP1
+                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40 animate-pulse'
+                          : 'bg-white/[0.06] text-slate-300 border border-white/10'
+                      }`}
+                    >
+                      {activeUnverifiedCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Bottom Sidebar: View As Role + Student Profile + Confirmed Reset */}
+          <div className="border-t border-white/[0.07] p-3.5 space-y-2.5">
+            <div
+              className={`rounded-xl border ${roleAccent.border} bg-[#080D18]/90 p-2.5 transition-colors`}
             >
-              {AUTHORITY_ROLES.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-          </div>
+              <label className="mb-1.5 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className={`h-2 w-2 rounded-full ${roleAccent.dot}`} />
+                  VIEW AS ROLE
+                </span>
+                <UserCheck className={`h-3 w-3 ${roleAccent.text}`} />
+              </label>
+              <select
+                value={viewAsRole}
+                onChange={(e) => handleChangeViewAsRole(e.target.value)}
+                className={`w-full rounded-lg border border-white/10 bg-[#0D1526] px-2.5 py-1.5 text-xs font-semibold ${roleAccent.text} focus:outline-none`}
+              >
+                {AUTHORITY_ROLES.map((r) => (
+                  <option key={r.id} value={r.id} className="bg-[#090F1D] text-slate-100">
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-200">{state.userProfile.name}</span>
-              <span className="inline-flex items-center gap-1 font-mono text-amber-300">
-                <Flame className="h-3 w-3" /> {state.userProfile.streakDays}d
-              </span>
+            <div className="rounded-xl border border-white/[0.08] bg-[#080D18]/90 p-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-100 truncate">{state.userProfile.name}</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                  <Flame className="h-3 w-3" /> {state.userProfile.streakDays}d
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-center justify-between text-[11px]">
+                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-300">
+                  {levelInfo.level}
+                </span>
+                <span className="font-mono font-bold text-cyan-300">{state.userProfile.xp} XP</span>
+              </div>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-indigo-400 transition-all duration-500"
+                  style={{ width: `${levelInfo.progress}%` }}
+                />
+              </div>
             </div>
-            <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
-              <span>{levelInfo.level}</span>
-              <span className="font-mono font-bold text-teal-300">{state.userProfile.xp} XP</span>
-            </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-              <div
-                className="h-full rounded-full bg-teal-500 transition-all"
-                style={{ width: `${levelInfo.progress}%` }}
-              />
-            </div>
-          </div>
 
-          <button
-            type="button"
-            onClick={handleResetDemo}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-300 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-200"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset Demo Data
-          </button>
-        </div>
-      </aside>
+            <button
+              type="button"
+              onClick={handleResetClick}
+              className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                confirmReset
+                  ? 'border-rose-500/60 bg-rose-500/20 text-rose-200'
+                  : 'border-white/10 bg-white/[0.03] text-slate-400 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-200'
+              }`}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              {confirmReset ? 'Click again to confirm reset' : 'Reset Demo Data'}
+            </button>
+          </div>
+        </aside>
       )}
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="no-print fixed inset-0 z-50 flex lg:hidden bg-slate-950/80 backdrop-blur-sm">
-          <div className="w-72 bg-[#0b1120] border-r border-slate-800 p-4 flex flex-col">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-800">
-              <span className="font-extrabold text-slate-100">Campus Innovation AI</span>
+        <div
+          className="no-print fixed inset-0 z-50 flex lg:hidden bg-black/75 backdrop-blur-sm"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div
+            className="w-72 bg-[#090F1D] border-r border-white/10 p-4 flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-4 border-b border-white/10">
+              <span className="font-extrabold text-white">Campus Innovation AI</span>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
@@ -620,7 +780,7 @@ export default function App() {
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <div className="flex-1 space-y-1.5 py-4">
+            <div className="flex-1 space-y-1.5 py-4 overflow-y-auto">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
@@ -634,8 +794,8 @@ export default function App() {
                     }}
                     className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-xs font-semibold ${
                       active
-                        ? 'bg-teal-500/15 text-teal-200 border border-teal-500/40'
-                        : 'text-slate-400 hover:bg-slate-900'
+                        ? 'bg-emerald-500/15 text-emerald-200 border border-emerald-500/35'
+                        : 'text-slate-400 hover:bg-white/[0.04]'
                     }`}
                   >
                     <Icon className="h-4 w-4" />
@@ -643,6 +803,26 @@ export default function App() {
                   </button>
                 );
               })}
+
+              <div className="mt-4 rounded-xl border border-white/10 bg-[#080D18] p-2.5">
+                <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  View As Role
+                </label>
+                <select
+                  value={viewAsRole}
+                  onChange={(e) => {
+                    handleChangeViewAsRole(e.target.value);
+                    setMobileMenuOpen(false);
+                  }}
+                  className="w-full rounded-lg border border-white/10 bg-[#0D1526] px-2 py-1.5 text-xs text-slate-100"
+                >
+                  {AUTHORITY_ROLES.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
             <button
               type="button"
@@ -650,7 +830,7 @@ export default function App() {
                 handleResetDemo();
                 setMobileMenuOpen(false);
               }}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200"
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-semibold text-slate-200"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Reset Demo Data
@@ -661,48 +841,94 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className={`flex-1 ${simpleView ? '' : 'lg:pl-72'} flex flex-col min-w-0`}>
-        {/* Top Bar */}
-        <header className="no-print sticky top-0 z-30 border-b border-slate-800/80 bg-[#090d16]/90 px-4 py-3.5 backdrop-blur-md sm:px-6">
+        {/* Authority Mode Accent Strip */}
+        {viewAsRole !== 'student' && (
+          <div className="no-print sticky top-0 z-40">
+            <div className={`h-1 w-full bg-gradient-to-r ${roleAccent.strip}`} />
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0B1222]/95 px-4 py-1.5 text-[11px] backdrop-blur-md sm:px-6">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className={`h-3.5 w-3.5 ${roleAccent.text}`} />
+                <span className="font-semibold text-slate-300">Authority Mode Active:</span>
+                <span className={`font-bold ${roleAccent.text}`}>{activeRoleLabel}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleChangeViewAsRole('student')}
+                className="font-semibold text-cyan-300 hover:text-cyan-200"
+              >
+                Return to Student View &rarr;
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Sticky Glass Top Bar */}
+        <header className="no-print sticky top-0 z-30 border-b border-white/[0.075] bg-[#060A13]/82 px-4 py-3 backdrop-blur-xl sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               {!simpleView && (
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(true)}
-                  className="lg:hidden rounded-lg border border-slate-800 bg-slate-900 p-2 text-slate-300"
+                  className="lg:hidden rounded-lg border border-white/10 bg-white/[0.04] p-2 text-slate-300"
+                  aria-label="Open menu"
                 >
                   <Menu className="h-4 w-4" />
                 </button>
               )}
-              <div>
-                <h1 className="text-base font-extrabold text-slate-100 sm:text-lg">
-                  {simpleView ? '10-Sec Quick Report' : currentNav.label}
-                </h1>
-                <p className="text-[11px] text-slate-400 truncate max-w-md">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-base font-extrabold tracking-tight text-white sm:text-lg">
+                    {simpleView ? '10-Sec Quick Report' : currentNav.label}
+                  </h1>
+                  <span className="hidden md:inline-flex items-center rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-slate-300 truncate max-w-[280px]">
+                    {state.institutionName}
+                  </span>
+                </div>
+                <p className="md:hidden text-[11px] text-slate-400 truncate max-w-xs">
                   {state.institutionName}
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {/* Live AI Status Badge */}
+              {/* Cmd + K Search Pill */}
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                className="hidden sm:inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-400 transition hover:border-white/20 hover:bg-white/[0.07] hover:text-slate-200"
+                title="Open Quick Command Palette (Cmd+K)"
+              >
+                <Search className="h-3.5 w-3.5 text-cyan-400" />
+                <span>Command</span>
+                <kbd className="inline-flex items-center gap-0.5 rounded border border-white/10 bg-[#060A13] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                  <Command className="h-2.5 w-2.5" />K
+                </kbd>
+              </button>
+
+              {/* Live Telemetry Engine Status Pill */}
               <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
+                title={
                   aiStatus === 'gemini'
-                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                    ? 'Connected to Gemini Multimodal Flash Vision & Triage API'
+                    : 'Zero-failure deterministic IF/THEN rule engine active (offline/fallback safe)'
+                }
+                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-semibold ${
+                  aiStatus === 'gemini'
+                    ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300'
                     : 'border-amber-500/35 bg-amber-500/10 text-amber-200'
                 }`}
               >
-                {aiStatus === 'gemini' ? (
-                  <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-                ) : (
-                  <ShieldCheck className="h-3.5 w-3.5 text-amber-400" />
-                )}
+                <span
+                  className={`live-dot h-2 w-2 rounded-full ${
+                    aiStatus === 'gemini' ? 'bg-emerald-400 text-emerald-400' : 'bg-amber-400 text-amber-400'
+                  }`}
+                />
                 {aiStatus === 'gemini' ? 'AI Vision Active' : 'Smart Rule Fallback'}
               </span>
 
-              {/* Simple View / Full Dashboard Toggle */}
-              <div className="inline-flex rounded-xl border border-slate-800 bg-slate-900 p-0.5 text-xs">
+              {/* Simple View / Full Dashboard Segmented Pill */}
+              <div className="inline-flex rounded-xl border border-white/10 bg-[#080D18] p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => {
@@ -711,7 +937,7 @@ export default function App() {
                   }}
                   className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold transition ${
                     simpleView
-                      ? 'bg-teal-500 text-slate-950'
+                      ? 'bg-emerald-500 text-slate-950 shadow'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -723,7 +949,7 @@ export default function App() {
                   onClick={() => setSimpleView(false)}
                   className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold transition ${
                     !simpleView
-                      ? 'bg-slate-800 text-teal-300'
+                      ? 'bg-white/[0.1] text-emerald-300 shadow'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -736,7 +962,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('submit')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-teal-400"
+                  className="btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   Quick Report (10s)
@@ -773,7 +999,8 @@ export default function App() {
                   state={state}
                   onSimulateSla={handleSimulateSla}
                   onLaunchScenario={handleLaunchScenario}
-                  onNavigate={setActiveTab}
+                  onNavigate={handleNavigateWithPreset}
+                  onOpenTicket={handleOpenTicket}
                   lastSimMessage={lastSimMessage}
                 />
               )}
@@ -798,6 +1025,10 @@ export default function App() {
                   state={state}
                   viewAsRole={viewAsRole}
                   onChangeViewAsRole={handleChangeViewAsRole}
+                  presetFilter={boardPresetFilter}
+                  onClearPresetFilter={() => setBoardPresetFilter(null)}
+                  focusedIssueId={focusedIssueId}
+                  onClearFocusedIssue={() => setFocusedIssueId(null)}
                   onUpdateStatus={handleUpdateIssueStatus}
                   onVerifyFix={handleVerifyFix}
                   onEscalateNow={handleEscalateIssueNow}
@@ -831,21 +1062,34 @@ export default function App() {
         </main>
       </div>
 
+      {/* Cmd + K Command Palette */}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        issues={state.issues}
+        onNavigate={(tab) => handleNavigateWithPreset(tab)}
+        onChangeRole={handleChangeViewAsRole}
+        onSelectTicket={handleOpenTicket}
+        onSimulateSla={handleSimulateSla}
+        onLaunchScenario={handleLaunchScenario}
+        onResetDemo={handleResetDemo}
+      />
+
       {/* Document Print / Export Modal */}
       <DocumentPreviewModal
         doc={modalDoc}
         institutionName={state.institutionName}
         onUpdateInstitution={handleUpdateInstitution}
+        onNotify={showToast}
         onClose={() => setModalDoc(null)}
       />
 
-      {/* Toast Notification */}
-      {toast && (
-        <div className="no-print fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-xl border border-teal-500/45 bg-slate-900 px-4 py-3 text-xs font-semibold text-teal-200 shadow-2xl">
-          <Sparkles className="h-4 w-4 text-teal-400 shrink-0" />
-          <span>{toast}</span>
-        </div>
-      )}
+      {/* Celebration Burst & Toast Notification Stack */}
+      <CelebrationBurst burstKey={celebrationKey} />
+      <ToastStack
+        toasts={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
     </div>
   );
 }

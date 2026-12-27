@@ -3,74 +3,273 @@
 @layer base {
   :root {
     color-scheme: dark;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --bg-canvas: #060a13;
+    --bg-sidebar: rgba(9, 15, 29, 0.92);
+    --bg-card: rgba(13, 21, 38, 0.76);
+    --bg-card-elevated: rgba(17, 28, 51, 0.86);
+    --bg-inset: #080d18;
+    --border-hairline: rgba(255, 255, 255, 0.075);
+    --border-highlight: rgba(255, 255, 255, 0.14);
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
 
   code, pre, .font-mono {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 
   body {
-    background-color: #090d16;
+    background-color: var(--bg-canvas);
     color: #f1f5f9;
+    overflow-x: hidden;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid rgba(16, 185, 129, 0.65);
+    outline-offset: 2px;
   }
 }
 
-/* Custom subtle scrollbars for dark control-center UI */
+/* Ambient Executive Command Center Canvas */
+.telemetry-canvas {
+  position: relative;
+  background-color: #060a13;
+  background-image:
+    radial-gradient(ellipse 65% 50% at 12% 0%, rgba(16, 185, 129, 0.08), transparent 60%),
+    radial-gradient(ellipse 55% 45% at 88% 100%, rgba(99, 102, 241, 0.09), transparent 65%),
+    radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+  background-attachment: fixed;
+}
+
+/* Reusable Executive Glass Surfaces & Controls */
+.glass-card {
+  background: rgba(13, 21, 38, 0.76);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 12px 32px -12px rgba(0, 0, 0, 0.55);
+  transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease;
+}
+
+.glass-card-hover:hover {
+  background: rgba(17, 28, 51, 0.85);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.inset-control {
+  background: #080d18;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #10b981 0%, #06b6d4 100%);
+  color: #041014;
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 8px 20px -6px rgba(16, 185, 129, 0.45);
+  transition: filter 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 10px 24px -6px rgba(6, 182, 212, 0.55);
+}
+
+.btn-primary:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.btn-ghost {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #e2e8f0;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+/* Pulsing Telemetry Dot */
+@keyframes livePulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.45);
+    opacity: 0.45;
+  }
+}
+
+.live-dot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.live-dot::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.35;
+  animation: livePulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* Vision AI Horizontal Laser Scan-Line Sweep */
+@keyframes scanSweep {
+  0% {
+    top: 4%;
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    top: 94%;
+    opacity: 0.25;
+  }
+}
+
+.vision-scan-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, #06b6d4, #10b981, #06b6d4, transparent);
+  box-shadow: 0 0 18px 4px rgba(6, 182, 212, 0.65);
+  animation: scanSweep 1.5s ease-in-out infinite alternate;
+}
+
+/* Voice Soundwave Bars */
+@keyframes voiceBar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.voice-wave-bar {
+  transform-origin: center;
+  animation: voiceBar 0.75s ease-in-out infinite;
+}
+
+/* Celebration Confetti Micro-Burst */
+@keyframes confettiPop {
+  0% {
+    transform: translate(0, 0) scale(0.5) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--tx), var(--ty)) scale(1) rotate(var(--rot));
+    opacity: 0;
+  }
+}
+
+.confetti-particle {
+  animation: confettiPop 950ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Clash Striped Pattern for Timeline */
+.clash-stripes {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(244, 63, 94, 0.38),
+    rgba(244, 63, 94, 0.38) 6px,
+    rgba(244, 63, 94, 0.14) 6px,
+    rgba(244, 63, 94, 0.14) 12px
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot::after,
+  .vision-scan-line,
+  .voice-wave-bar,
+  .confetti-particle {
+    animation: none !important;
+  }
+}
+
+/* Slim Obsidian Scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0b1120;
+  background: #060a13;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: rgba(148, 163, 184, 0.22);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: rgba(148, 163, 184, 0.4);
 }
 
-/* Clean Formal Document Print Stylesheet */
+/* Razor-Sharp Print Stylesheet for Official MMMUT Letterhead */
 @media print {
   @page {
-    margin: 18mm;
+    margin: 14mm;
     size: A4;
   }
 
-  body {
+  html, body {
     background: #ffffff !important;
     color: #0f172a !important;
+    background-image: none !important;
   }
 
   .no-print {
     display: none !important;
   }
 
+  .print-modal-backdrop {
+    position: static !important;
+    background: transparent !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+
+  .print-modal-shell {
+    max-height: none !important;
+    max-width: none !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
   .print-only-container {
     display: block !important;
     position: static !important;
     width: 100% !important;
+    max-width: none !important;
     background: #ffffff !important;
     color: #0f172a !important;
     border: none !important;
     box-shadow: none !important;
     padding: 0 !important;
     margin: 0 !important;
-  }
-
-  .print-only-container pre {
-    white-space: pre-wrap !important;
-    word-break: break-word !important;
-    color: #0f172a !important;
-    background: #ffffff !important;
-    border: 1px solid #cbd5e1 !important;
-    padding: 20px !important;
-    font-size: 11.5pt !important;
-    line-height: 1.55 !important;
   }
 }

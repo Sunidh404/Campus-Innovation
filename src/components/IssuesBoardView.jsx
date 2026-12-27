@@ -8,10 +8,12 @@ import {
   ExternalLink,
   FileText,
   Filter,
+  LayoutGrid,
   Mail,
   Search,
   ShieldAlert,
   Sparkles,
+  Table2,
   ThumbsUp,
   UserCheck,
   X,
@@ -42,6 +44,10 @@ export default function IssuesBoardView({
   state,
   viewAsRole = 'student',
   onChangeViewAsRole,
+  presetFilter = null,
+  onClearPresetFilter,
+  focusedIssueId = null,
+  onClearFocusedIssue,
   onUpdateStatus,
   onVerifyFix,
   onEscalateNow,
@@ -52,8 +58,25 @@ export default function IssuesBoardView({
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [priorityFilter, setPriorityFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
-  const [sortBy, setSortBy] = useState('priority'); // 'priority' | 'newest' | 'upvotes'
+  const [sortBy, setSortBy] = useState('priority');
+  const [viewMode, setViewMode] = useState('cards'); // 'cards' | 'table'
   const [selectedIssueId, setSelectedIssueId] = useState(null);
+
+  useEffect(() => {
+    if (presetFilter) {
+      setCategoryFilter(presetFilter.category || 'All');
+      setPriorityFilter(presetFilter.priority || 'All');
+      setStatusFilter(presetFilter.status || 'All');
+      onClearPresetFilter?.();
+    }
+  }, [presetFilter, onClearPresetFilter]);
+
+  useEffect(() => {
+    if (focusedIssueId) {
+      setSelectedIssueId(focusedIssueId);
+      onClearFocusedIssue?.();
+    }
+  }, [focusedIssueId, onClearFocusedIssue]);
 
   const isAuthorityMode = viewAsRole !== 'student';
 
@@ -160,25 +183,30 @@ export default function IssuesBoardView({
     onOpenDocument(doc);
   };
 
+  const priorityEdgeColor = {
+    P1: 'bg-rose-500',
+    P2: 'bg-amber-400',
+    P3: 'bg-cyan-400',
+    P4: 'bg-slate-500',
+  };
+
   return (
     <div className="space-y-5">
-      {/* Authority Action Dashboard Banner when viewing as an Authority */}
+      {/* Executive Authority Action Dashboard Banner */}
       {isAuthorityMode && (
-        <div className="rounded-2xl border border-amber-500/40 bg-gradient-to-r from-slate-900 via-[#0f172a] to-amber-950/25 p-5 shadow-xl">
+        <div className="glass-card rounded-2xl border-amber-500/35 bg-gradient-to-r from-[#0D1526]/95 via-[#111C33]/90 to-amber-950/20 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-amber-300">
                 <UserCheck className="h-5 w-5" />
               </span>
               <div>
-                <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                    Authority Action Dashboard
-                  </span>
-                </div>
-                <h2 className="mt-1 text-base font-extrabold text-slate-100">
+                <span className="rounded-full border border-amber-500/35 bg-amber-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                  Authority Action Dashboard
+                </span>
+                <h2 className="mt-1 text-base font-extrabold text-white">
                   Authority Portal — Viewing as{' '}
-                  <span className="text-teal-300">
+                  <span className="text-cyan-300">
                     {AUTHORITY_ROLES.find((r) => r.id === viewAsRole)?.label || viewAsRole}
                   </span>
                 </h2>
@@ -188,34 +216,34 @@ export default function IssuesBoardView({
             <button
               type="button"
               onClick={() => onChangeViewAsRole?.('student')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:border-teal-500/50 hover:text-teal-300"
+              className="btn-ghost rounded-xl px-3.5 py-2 text-xs font-semibold"
             >
               Switch back to Student View
             </button>
           </div>
 
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+            <div className="rounded-xl border border-white/[0.07] bg-[#080D18]/80 p-3">
               <span className="text-[11px] text-slate-400">Assigned to Me</span>
-              <p className="mt-1 text-xl font-extrabold text-slate-100">
+              <p className="mt-1 text-xl font-extrabold text-white tabular-nums">
                 {authorityStats.assignedTotal}
               </p>
             </div>
             <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3">
               <span className="text-[11px] text-rose-200">Critical P1 / Zone Alerts</span>
-              <p className="mt-1 text-xl font-extrabold text-rose-300">
+              <p className="mt-1 text-xl font-extrabold text-rose-300 tabular-nums">
                 {authorityStats.criticalOrZone}
               </p>
             </div>
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
               <span className="text-[11px] text-amber-200">SLA Breached</span>
-              <p className="mt-1 text-xl font-extrabold text-amber-300">
+              <p className="mt-1 text-xl font-extrabold text-amber-300 tabular-nums">
                 {authorityStats.breached}
               </p>
             </div>
-            <div className="rounded-xl border border-teal-500/30 bg-teal-500/10 p-3">
-              <span className="text-[11px] text-teal-200">Pending Action</span>
-              <p className="mt-1 text-xl font-extrabold text-teal-300">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
+              <span className="text-[11px] text-emerald-200">Pending Action</span>
+              <p className="mt-1 text-xl font-extrabold text-emerald-300 tabular-nums">
                 {authorityStats.pendingAction}
               </p>
             </div>
@@ -223,9 +251,9 @@ export default function IssuesBoardView({
         </div>
       )}
 
-      {/* Filters + Role Switcher + Sort Bar */}
-      <div className="rounded-2xl border border-slate-800 bg-[#0f172a] p-4">
-        <div className="flex flex-wrap items-center gap-3">
+      {/* Sticky Filter, Role Switcher, Sort & Cards/Table View Bar */}
+      <div className="glass-card rounded-2xl p-4">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
             <input
@@ -233,12 +261,12 @@ export default function IssuesBoardView({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search ticket ID, issue, location, or authority..."
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pl-9 pr-3 text-xs text-slate-100 placeholder-slate-500 focus:border-teal-500 focus:outline-none"
+              className="inset-control w-full rounded-xl py-2 pl-9 pr-3 text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-slate-950 px-2.5 py-1.5">
+            <div className="inset-control inline-flex items-center gap-1.5 rounded-xl border-amber-500/30 px-2.5 py-1.5">
               <UserCheck className="h-3.5 w-3.5 text-amber-400" />
               <span className="text-[11px] font-semibold text-slate-400">View As:</span>
               <select
@@ -247,7 +275,7 @@ export default function IssuesBoardView({
                 className="bg-transparent text-xs font-semibold text-amber-200 focus:outline-none"
               >
                 {AUTHORITY_ROLES.map((r) => (
-                  <option key={r.id} value={r.id} className="bg-slate-950 text-slate-100">
+                  <option key={r.id} value={r.id} className="bg-[#090F1D] text-slate-100">
                     {r.label}
                   </option>
                 ))}
@@ -258,11 +286,11 @@ export default function IssuesBoardView({
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:border-teal-500 focus:outline-none"
+              className="inset-control rounded-xl px-2.5 py-2 text-xs text-slate-200 focus:border-emerald-500 focus:outline-none"
             >
               <option value="All">All Categories</option>
               {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
+                <option key={c} value={c} className="bg-[#090F1D]">
                   {c}
                 </option>
               ))}
@@ -271,11 +299,11 @@ export default function IssuesBoardView({
             <select
               value={priorityFilter}
               onChange={(e) => setPriorityFilter(e.target.value)}
-              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:border-teal-500 focus:outline-none"
+              className="inset-control rounded-xl px-2.5 py-2 text-xs text-slate-200 focus:border-emerald-500 focus:outline-none"
             >
               <option value="All">All Priorities</option>
               {PRIORITIES.map((p) => (
-                <option key={p} value={p}>
+                <option key={p} value={p} className="bg-[#090F1D]">
                   {p}
                 </option>
               ))}
@@ -284,11 +312,11 @@ export default function IssuesBoardView({
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:border-teal-500 focus:outline-none"
+              className="inset-control rounded-xl px-2.5 py-2 text-xs text-slate-200 focus:border-emerald-500 focus:outline-none"
             >
               <option value="All">All Statuses</option>
               {STATUSES.map((s) => (
-                <option key={s} value={s}>
+                <option key={s} value={s} className="bg-[#090F1D]">
                   {s}
                 </option>
               ))}
@@ -297,322 +325,467 @@ export default function IssuesBoardView({
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
-              className="rounded-xl border border-teal-500/35 bg-slate-950 px-3 py-2 text-xs font-semibold text-teal-300 focus:border-teal-500 focus:outline-none"
+              className="inset-control rounded-xl border-cyan-500/35 px-2.5 py-2 text-xs font-semibold text-cyan-300 focus:border-cyan-400 focus:outline-none"
             >
-              <option value="priority">Sort: Priority &amp; Urgency (Default)</option>
-              <option value="newest">Sort: Newest First</option>
-              <option value="upvotes">Sort: Most Upvoted</option>
+              <option value="priority" className="bg-[#090F1D]">
+                Priority &amp; Urgency (Default)
+              </option>
+              <option value="newest" className="bg-[#090F1D]">
+                Newest First
+              </option>
+              <option value="upvotes" className="bg-[#090F1D]">
+                Most Upvoted
+              </option>
             </select>
+
+            {/* Cards / Compact Table Toggle */}
+            <div className="inset-control inline-flex rounded-xl p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                  viewMode === 'cards'
+                    ? 'bg-white/[0.1] text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+                title="Card View"
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Cards
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                  viewMode === 'table'
+                    ? 'bg-white/[0.1] text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+                title="Compact Table View"
+              >
+                <Table2 className="h-3.5 w-3.5" />
+                Table
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Issue Cards List */}
-      <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-        {filteredIssues.map((issue) => {
-          const sla = getSlaRemainingInfo(issue.slaDeadline, issue.status);
-          const ccRoles = getEffectiveCcRoles(issue);
-          const isZoneAlertCc =
-            isAuthorityMode &&
-            viewAsRole !== 'all_authorities' &&
-            issue.assignedRole !== viewAsRole &&
-            ccRoles.includes(viewAsRole);
-          const isClosed = issue.status === 'Resolved' || issue.status === 'Verified';
+      {/* Cards View */}
+      {viewMode === 'cards' ? (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {filteredIssues.map((issue) => {
+            const sla = getSlaRemainingInfo(issue.slaDeadline, issue.status);
+            const ccRoles = getEffectiveCcRoles(issue);
+            const isZoneAlertCc =
+              isAuthorityMode &&
+              viewAsRole !== 'all_authorities' &&
+              issue.assignedRole !== viewAsRole &&
+              ccRoles.includes(viewAsRole);
+            const isClosed = issue.status === 'Resolved' || issue.status === 'Verified';
+            const edgeCls = priorityEdgeColor[issue.priority] || 'bg-slate-500';
 
-          return (
-            <div
-              key={issue.id}
-              onClick={() => setSelectedIssueId(issue.id)}
-              className={`group cursor-pointer rounded-2xl border p-4 transition hover:bg-slate-900 ${
-                isZoneAlertCc || (issue.priority === 'P1' && !isClosed)
-                  ? 'border-rose-500/45 bg-[#131320] hover:border-rose-400/70'
-                  : 'border-slate-800 bg-[#0f172a] hover:border-teal-500/50'
-              }`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-teal-400">{issue.id}</span>
-                  <PriorityBadge priority={issue.priority} />
-                  <CategoryBadge category={issue.category} />
-                  {isZoneAlertCc && (
-                    <span className="inline-flex items-center gap-1 rounded border border-rose-500/50 bg-rose-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-rose-200">
-                      <AlertOctagon className="h-3 w-3" />
-                      URGENT ZONE ALERT (CC)
-                    </span>
-                  )}
-                  {issue.isDemo && <DemoBadge />}
-                  {issue.triageMs && (
-                    <span className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-teal-300">
-                      <Zap className="h-2.5 w-2.5" />
-                      {issue.triageMs}ms
-                    </span>
-                  )}
-                </div>
-                <StatusBadge status={issue.status} />
-              </div>
+            return (
+              <div
+                key={issue.id}
+                onClick={() => setSelectedIssueId(issue.id)}
+                className={`glass-card glass-card-hover group relative cursor-pointer overflow-hidden rounded-2xl p-4 pl-5 ${
+                  isZoneAlertCc || (issue.priority === 'P1' && !isClosed)
+                    ? 'border-rose-500/35'
+                    : ''
+                }`}
+              >
+                {/* 4px Left Priority Edge Bar */}
+                <span
+                  className={`absolute left-0 top-0 bottom-0 w-1 ${edgeCls} ${
+                    issue.priority === 'P1' && sla.breached && !isClosed ? 'animate-pulse' : ''
+                  }`}
+                  aria-hidden="true"
+                />
 
-              <div className="mt-2.5 flex items-start gap-3">
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-sm font-bold text-slate-100 group-hover:text-teal-300 transition">
-                    {issue.title}
-                  </h3>
-                  <p className="mt-1 line-clamp-2 text-xs text-slate-400">
-                    {issue.summary || issue.description}
-                  </p>
+                {/* Top Meta Row */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-xs font-bold text-cyan-300">{issue.id}</span>
+                    <PriorityBadge priority={issue.priority} />
+                    <CategoryBadge category={issue.category} />
+                    {issue.isDemo && <DemoBadge />}
+                    {issue.triageMs && (
+                      <span className="inline-flex items-center gap-1 rounded border border-white/10 bg-[#080D18] px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
+                        <Zap className="h-2.5 w-2.5" />
+                        {issue.triageMs}ms
+                      </span>
+                    )}
+                  </div>
+                  <StatusBadge status={issue.status} />
                 </div>
-                {issue.photoDataUrl && (
-                  <img
-                    src={issue.photoDataUrl}
-                    alt="Issue evidence thumbnail"
-                    className="h-14 w-14 shrink-0 rounded-lg border border-slate-700 object-cover"
-                  />
+
+                {isZoneAlertCc && (
+                  <div className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-rose-500/45 bg-rose-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold text-rose-200">
+                    <AlertOctagon className="h-3 w-3" />
+                    URGENT ZONE ALERT (CC)
+                  </div>
                 )}
-              </div>
 
-              {issue.aiReasoning && (
-                <p className="mt-2 line-clamp-1 rounded-lg border border-teal-500/20 bg-teal-500/5 px-2.5 py-1 text-[11px] text-teal-200/90">
-                  <span className="font-semibold text-teal-300">AI: </span>
-                  {issue.aiReasoning}
-                </p>
-              )}
-
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-                <span>
-                  Location: <strong className="text-slate-200">{issue.location}</strong>
-                </span>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span>
-                    Owner: <strong className="text-slate-200">{issue.assignedRole}</strong>
-                  </span>
-                  {ccRoles.length > 0 && (
-                    <span className="rounded bg-rose-500/10 border border-rose-500/30 px-1.5 py-0.5 text-[10px] text-rose-200">
-                      CC: {ccRoles.join(', ')}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* SLA Progress Bar */}
-              <div className="mt-3">
-                <div className="mb-1 flex items-center justify-between text-[11px]">
-                  <span className="text-slate-400">SLA ({issue.slaHours}h target)</span>
-                  <span
-                    className={`font-mono font-medium ${
-                      sla.breached
-                        ? 'text-rose-400'
-                        : isClosed
-                        ? 'text-emerald-400'
-                        : 'text-teal-300'
-                    }`}
-                  >
-                    {sla.label}
-                  </span>
-                </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-                  <div
-                    className={`h-full rounded-full ${
-                      sla.breached
-                        ? 'bg-rose-500 w-full'
-                        : isClosed
-                        ? 'bg-emerald-500'
-                        : 'bg-teal-500'
-                    }`}
-                    style={{ width: sla.breached ? '100%' : `${sla.percentRemaining}%` }}
-                  />
-                </div>
-              </div>
-
-              {/* Authority Action Bar (when in Authority Mode) */}
-              {isAuthorityMode && (
-                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-800/80 pt-2.5">
-                  {(issue.status === 'Open' || issue.status === 'Escalated') && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onUpdateStatus(issue.id, 'In Progress');
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
-                    >
-                      <Clock className="h-3 w-3" />
-                      Acknowledge / In Progress
-                    </button>
-                  )}
-                  {!isClosed && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onUpdateStatus(issue.id, 'Resolved');
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
-                    >
-                      <CheckCircle2 className="h-3 w-3" />
-                      Mark Resolved
-                    </button>
-                  )}
-                  {!isClosed && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onEscalateNow?.(issue.id);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/25"
-                    >
-                      <ShieldAlert className="h-3 w-3" />
-                      Escalate Now
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleGenerateDocForIssue(issue);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-teal-500/50"
-                  >
-                    <FileText className="h-3 w-3 text-teal-400" />
-                    Open Memo
-                  </button>
-                </div>
-              )}
-
-              {/* Bottom Utility Bar */}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {!isAuthorityMode && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onUpvoteIssue(issue.id);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-teal-500/50 hover:text-teal-300"
-                    >
-                      <ThumbsUp className="h-3 w-3" />
-                      {issue.upvotes}
-                    </button>
-                  )}
-                  <a
-                    href={buildIssueMailtoHref({
-                      toEmail: getAuthorityEmail(issue.assignedRole, issue.category),
-                      id: issue.id,
-                      title: issue.title,
-                      priority: issue.priority,
-                      location: issue.location,
-                      category: issue.category,
-                      status: issue.status,
-                      slaLabel: sla.label,
-                      assignedRole: issue.assignedRole,
-                      ruleId: issue.ruleMatched?.id || 'RULE-AUTO',
-                      description: issue.description,
-                    })}
-                    onClick={(e) => e.stopPropagation()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/20"
-                    title={`Draft email alert to ${getAuthorityEmail(issue.assignedRole, issue.category)}`}
-                  >
-                    <Mail className="h-3 w-3" />
-                    Email Alert (Draft via Mail App)
-                  </a>
-                  <a
-                    href={buildIssueGmailHref({
-                      toEmail: getAuthorityEmail(issue.assignedRole, issue.category),
-                      id: issue.id,
-                      title: issue.title,
-                      priority: issue.priority,
-                      location: issue.location,
-                      category: issue.category,
-                      status: issue.status,
-                      slaLabel: sla.label,
-                      assignedRole: issue.assignedRole,
-                      ruleId: issue.ruleMatched?.id || 'RULE-AUTO',
-                      description: issue.description,
-                    })}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/20"
-                    title="Compose alert in Gmail Web"
-                  >
-                    <ExternalLink className="h-3 w-3" />
-                    Open in Gmail Web
-                  </a>
-                  {issue.ruleMatched?.id && (
-                    <span className="font-mono text-[11px] text-slate-500">
-                      {issue.ruleMatched.id}
-                    </span>
-                  )}
+                <div className="mt-2.5 flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-sm font-bold text-white group-hover:text-emerald-300 transition">
+                      {issue.title}
+                    </h3>
+                    <p className="mt-1 line-clamp-2 text-xs text-slate-400">
+                      {issue.summary || issue.description}
+                    </p>
+                  </div>
                   {issue.photoDataUrl && (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-teal-400">
-                      <Camera className="h-3 w-3" /> Photo
-                    </span>
+                    <img
+                      src={issue.photoDataUrl}
+                      alt="Issue evidence thumbnail"
+                      className="h-14 w-14 shrink-0 rounded-xl border border-white/15 object-cover"
+                    />
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  {!isAuthorityMode && (
+                {/* Location & Owner Row */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                  <span>
+                    Location: <strong className="text-slate-200">{issue.location}</strong>
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>
+                      Owner: <strong className="text-slate-200">{issue.assignedRole}</strong>
+                    </span>
+                    {issue.ruleMatched?.id && (
+                      <span className="rounded bg-indigo-500/15 border border-indigo-500/25 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300">
+                        {issue.ruleMatched.id}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Visual SLA Health Progress Bar */}
+                <div className="mt-3">
+                  <div className="mb-1 flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400">SLA ({issue.slaHours}h target)</span>
+                    <span
+                      className={`font-mono font-semibold tabular-nums ${
+                        sla.breached
+                          ? 'text-rose-400'
+                          : isClosed
+                          ? 'text-emerald-400'
+                          : sla.hoursLeft <= 4
+                          ? 'text-amber-300'
+                          : 'text-emerald-300'
+                      }`}
+                    >
+                      {sla.label}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        sla.breached
+                          ? 'bg-rose-500 w-full animate-pulse'
+                          : isClosed
+                          ? 'bg-emerald-500'
+                          : sla.hoursLeft <= 4
+                          ? 'bg-amber-400'
+                          : 'bg-emerald-400'
+                      }`}
+                      style={{ width: sla.breached ? '100%' : `${sla.percentRemaining}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Authority Actions Bar */}
+                {isAuthorityMode && (
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.07] pt-2.5">
+                    {(issue.status === 'Open' || issue.status === 'Escalated') && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onUpdateStatus(issue.id, 'In Progress');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+                      >
+                        <Clock className="h-3 w-3" />
+                        Acknowledge / In Progress
+                      </button>
+                    )}
+                    {!isClosed && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onUpdateStatus(issue.id, 'Resolved');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                      >
+                        <CheckCircle2 className="h-3 w-3" />
+                        Mark Resolved
+                      </button>
+                    )}
+                    {!isClosed && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onEscalateNow?.(issue.id);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/25"
+                      >
+                        <ShieldAlert className="h-3 w-3" />
+                        Escalate Now
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onChangeViewAsRole?.(issue.assignedRole);
+                        handleGenerateDocForIssue(issue);
                       }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20"
+                      className="btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium"
                     >
-                      Preview as {issue.assignedRole}
-                      <ArrowUpRight className="h-3 w-3" />
+                      <FileText className="h-3 w-3 text-cyan-400" />
+                      Open Memo
                     </button>
-                  )}
-                  {!isAuthorityMode && issue.status === 'Resolved' && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onVerifyFix(issue.id);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/30"
+                  </div>
+                )}
+
+                {/* Balanced Footer */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {!isAuthorityMode && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onUpvoteIssue(issue.id);
+                        }}
+                        className="btn-ghost inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium"
+                      >
+                        <ThumbsUp className="h-3 w-3 text-cyan-400" />
+                        <span className="font-mono">{issue.upvotes}</span>
+                      </button>
+                    )}
+                    <a
+                      href={buildIssueGmailHref({
+                        toEmail: getAuthorityEmail(issue.assignedRole, issue.category),
+                        id: issue.id,
+                        title: issue.title,
+                        priority: issue.priority,
+                        location: issue.location,
+                        category: issue.category,
+                        status: issue.status,
+                        slaLabel: sla.label,
+                        assignedRole: issue.assignedRole,
+                        ruleId: issue.ruleMatched?.id || 'RULE-AUTO',
+                        description: issue.description,
+                      })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/20"
+                      title="Open pre-filled alert in Gmail Web"
                     >
-                      <Sparkles className="h-3 w-3" />
-                      Verify Fix (+30 XP)
-                    </button>
-                  )}
-                  <span className="text-[11px] font-medium text-teal-400">Inspect Trace &rarr;</span>
+                      <ExternalLink className="h-3 w-3" />
+                      Gmail Web
+                    </a>
+                    <a
+                      href={buildIssueMailtoHref({
+                        toEmail: getAuthorityEmail(issue.assignedRole, issue.category),
+                        id: issue.id,
+                        title: issue.title,
+                        priority: issue.priority,
+                        location: issue.location,
+                        category: issue.category,
+                        status: issue.status,
+                        slaLabel: sla.label,
+                        assignedRole: issue.assignedRole,
+                        ruleId: issue.ruleMatched?.id || 'RULE-AUTO',
+                        description: issue.description,
+                      })}
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/20"
+                      title={`Email Alert (Draft via Mail App) to ${getAuthorityEmail(issue.assignedRole, issue.category)}`}
+                    >
+                      <Mail className="h-3 w-3" />
+                      Mail App
+                    </a>
+                    {issue.photoDataUrl && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-cyan-300">
+                        <Camera className="h-3 w-3" />
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!isAuthorityMode && issue.status === 'Resolved' && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onVerifyFix(issue.id);
+                        }}
+                        className="btn-primary inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        Verify Fix (+30 XP)
+                      </button>
+                    )}
+                    {!isAuthorityMode && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onChangeViewAsRole?.(issue.assignedRole);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20"
+                      >
+                        Preview as {issue.assignedRole}
+                        <ArrowUpRight className="h-3 w-3" />
+                      </button>
+                    )}
+                    <span className="text-[11px] font-semibold text-cyan-300 group-hover:underline">
+                      Inspect Trace &rarr;
+                    </span>
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      ) : (
+        /* Compact Executive Table View */
+        <div className="glass-card overflow-hidden rounded-2xl">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-white/[0.08] bg-[#080D18]/80 text-[11px] uppercase tracking-wider text-slate-400">
+                  <th className="px-4 py-3">ID</th>
+                  <th className="px-3 py-3">Priority</th>
+                  <th className="px-3 py-3">Issue</th>
+                  <th className="px-3 py-3">Category</th>
+                  <th className="px-3 py-3">Location</th>
+                  <th className="px-3 py-3">Owner</th>
+                  <th className="px-3 py-3">SLA</th>
+                  <th className="px-3 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Quick Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06]">
+                {filteredIssues.map((issue) => {
+                  const sla = getSlaRemainingInfo(issue.slaDeadline, issue.status);
+                  const isClosed = issue.status === 'Resolved' || issue.status === 'Verified';
+                  return (
+                    <tr
+                      key={issue.id}
+                      onClick={() => setSelectedIssueId(issue.id)}
+                      className="cursor-pointer transition hover:bg-white/[0.04]"
+                    >
+                      <td className="px-4 py-3 font-mono font-bold text-cyan-300 whitespace-nowrap">
+                        {issue.id}
+                      </td>
+                      <td className="px-3 py-3">
+                        <PriorityBadge priority={issue.priority} />
+                      </td>
+                      <td className="px-3 py-3 max-w-[260px]">
+                        <div className="font-semibold text-slate-100 truncate">{issue.title}</div>
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <CategoryBadge category={issue.category} />
+                      </td>
+                      <td className="px-3 py-3 text-slate-300 whitespace-nowrap">{issue.location}</td>
+                      <td className="px-3 py-3 text-slate-300 whitespace-nowrap">
+                        {issue.assignedRole}
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <span
+                          className={`font-mono text-[11px] font-semibold ${
+                            sla.breached
+                              ? 'text-rose-400'
+                              : isClosed
+                              ? 'text-emerald-400'
+                              : 'text-cyan-300'
+                          }`}
+                        >
+                          {sla.label}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <StatusBadge status={issue.status} />
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          {issue.status === 'Resolved' && !isAuthorityMode && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onVerifyFix(issue.id);
+                              }}
+                              className="btn-primary rounded-md px-2 py-1 text-[11px]"
+                            >
+                              Verify +30 XP
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleGenerateDocForIssue(issue);
+                            }}
+                            className="btn-ghost rounded-md px-2 py-1 text-[11px]"
+                          >
+                            Memo
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {filteredIssues.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-slate-800 bg-[#0f172a] p-10 text-center text-sm text-slate-400">
+        <div className="glass-card rounded-2xl border-dashed p-10 text-center text-sm text-slate-400">
           {isAuthorityMode
             ? `No tickets currently assigned or CC'd to ${viewAsRole} matching your filters.`
             : 'No issues match your current filters.'}
         </div>
       )}
 
-      {/* Issue Detail Drawer / Modal */}
+      {/* Slide-Over Ticket Detail & Audit Drawer */}
       {selectedIssue && (
-        <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/75 backdrop-blur-sm">
-          <div className="h-full w-full max-w-2xl overflow-y-auto border-l border-slate-800 bg-[#0f172a] p-6 shadow-2xl">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+        <div
+          className="fixed inset-0 z-40 flex justify-end bg-black/70 backdrop-blur-sm"
+          onClick={() => setSelectedIssueId(null)}
+        >
+          <div
+            className="h-full w-full max-w-2xl overflow-y-auto border-l border-white/15 bg-[#090F1D]/95 p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-sm font-bold text-teal-400">
+                  <span className="font-mono text-sm font-bold text-cyan-300">
                     {selectedIssue.id}
                   </span>
                   <PriorityBadge priority={selectedIssue.priority} />
                   <StatusBadge status={selectedIssue.status} />
                   {selectedIssue.isDemo && <DemoBadge />}
                   {selectedIssue.triageMs && (
-                    <span className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-teal-300">
+                    <span className="rounded border border-white/10 bg-[#080D18] px-2 py-0.5 font-mono text-[11px] text-cyan-300">
                       Triage: {selectedIssue.triageMs}ms
                     </span>
                   )}
                 </div>
-                <h2 className="mt-2 text-lg font-bold text-slate-100">{selectedIssue.title}</h2>
+                <h2 className="mt-2 text-lg font-extrabold tracking-tight text-white">
+                  {selectedIssue.title}
+                </h2>
                 <p className="mt-1 text-xs text-slate-400">
                   {selectedIssue.location} · Reported by {selectedIssue.reporterName} (
                   {selectedIssue.reporterBranch})
@@ -621,7 +794,7 @@ export default function IssuesBoardView({
               <button
                 type="button"
                 onClick={() => setSelectedIssueId(null)}
-                className="rounded-lg border border-slate-800 bg-slate-900 p-2 text-slate-400 hover:text-slate-100"
+                className="btn-ghost rounded-lg p-2"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -630,9 +803,9 @@ export default function IssuesBoardView({
             <div className="mt-5 space-y-5">
               {/* Attached Photo Visual Evidence */}
               {selectedIssue.photoDataUrl && (
-                <div className="rounded-xl border border-teal-500/30 bg-slate-950/80 p-4 space-y-2.5">
+                <div className="rounded-xl border border-cyan-500/30 bg-[#080D18]/90 p-4 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-teal-400">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-cyan-300">
                       <Camera className="h-3.5 w-3.5" />
                       Visual Evidence Attached
                     </span>
@@ -645,11 +818,11 @@ export default function IssuesBoardView({
                   <img
                     src={selectedIssue.photoDataUrl}
                     alt="Attached campus issue evidence"
-                    className="max-h-72 w-full rounded-lg border border-slate-800 object-cover"
+                    className="max-h-72 w-full rounded-lg border border-white/10 object-cover"
                   />
                   {selectedIssue.visibleEvidenceSummary && (
                     <p className="text-xs text-slate-300">
-                      <strong className="text-teal-300">Vision Summary: </strong>
+                      <strong className="text-cyan-300">Vision Summary: </strong>
                       {selectedIssue.visibleEvidenceSummary}
                     </p>
                   )}
@@ -657,7 +830,7 @@ export default function IssuesBoardView({
               )}
 
               {/* Description & Engine */}
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+              <div className="rounded-xl border border-white/[0.08] bg-[#080D18]/85 p-4">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                     Report Description
@@ -668,7 +841,7 @@ export default function IssuesBoardView({
                   {selectedIssue.description}
                 </p>
                 {selectedIssue.aiReasoning && (
-                  <p className="mt-3 rounded-lg border border-teal-500/25 bg-teal-500/5 p-2.5 text-xs text-teal-200">
+                  <p className="mt-3 rounded-lg border border-cyan-500/25 bg-cyan-500/10 p-2.5 text-xs text-cyan-100">
                     <strong>AI Reasoning: </strong>
                     {selectedIssue.aiReasoning}
                   </p>
@@ -676,7 +849,7 @@ export default function IssuesBoardView({
               </div>
 
               {/* Action Controls */}
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3.5">
                 <span className="mr-auto text-xs font-semibold text-slate-300">
                   Workflow Actions:
                 </span>
@@ -696,7 +869,7 @@ export default function IssuesBoardView({
                   <button
                     type="button"
                     onClick={() => onUpdateStatus(selectedIssue.id, 'Resolved')}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-teal-500/40 bg-teal-500/15 px-3 py-1.5 text-xs font-semibold text-teal-200 hover:bg-teal-500/25"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     Mark Resolved
@@ -716,7 +889,7 @@ export default function IssuesBoardView({
                   <button
                     type="button"
                     onClick={() => onVerifyFix(selectedIssue.id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400"
+                    className="btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     Verify Fix (+30 XP)
@@ -725,28 +898,28 @@ export default function IssuesBoardView({
                 <button
                   type="button"
                   onClick={() => handleGenerateDocForIssue(selectedIssue)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:border-teal-500/50"
+                  className="btn-ghost inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold"
                 >
-                  <FileText className="h-3.5 w-3.5 text-teal-400" />
-                  Generate Formal Document
+                  <FileText className="h-3.5 w-3.5 text-cyan-400" />
+                  Open Memo
                 </button>
               </div>
 
               {/* Lightweight Email Alert (Draft via Mail App + Gmail Web) */}
-              <div className="flex flex-col gap-2 rounded-xl border border-sky-500/30 bg-sky-500/5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-1 flex-col gap-1">
+              <div className="flex flex-col gap-2.5 rounded-xl border border-sky-500/30 bg-sky-500/5 p-3.5">
+                <div className="flex flex-col gap-1">
                   <label className="text-[11px] font-semibold text-slate-300">
-                    Authority Recipient Email (Demo Placeholder / Editable Override)
+                    Alert Recipient (Demo / Override)
                   </label>
                   <input
                     type="email"
                     value={emailOverride}
                     onChange={(e) => setEmailOverride(e.target.value)}
                     placeholder="authority-demo@example.com"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 focus:border-teal-500 focus:outline-none"
+                    className="inset-control w-full rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
                   />
                 </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <a
                     href={buildIssueMailtoHref({
                       toEmail: emailOverride,
@@ -791,45 +964,73 @@ export default function IssuesBoardView({
               </div>
 
               {/* Agent Reasoning Trace */}
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-                <p className="text-xs font-bold uppercase tracking-wider text-teal-400">
+              <div className="rounded-xl border border-white/[0.08] bg-[#080D18]/85 p-4">
+                <p className="text-xs font-bold uppercase tracking-wider text-cyan-400">
                   Agent Reasoning Trace &amp; Matched IF/THEN Rule
                 </p>
                 {selectedIssue.ruleMatched && (
-                  <div className="mt-2 rounded-lg border border-teal-500/25 bg-teal-500/5 p-3 text-xs">
-                    <div className="font-mono font-bold text-teal-300">
+                  <div className="mt-2 rounded-lg border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs">
+                    <div className="font-mono font-bold text-indigo-300">
                       {selectedIssue.ruleMatched.id} — {selectedIssue.ruleMatched.name}
                     </div>
                     <div className="mt-1 text-slate-300">{selectedIssue.ruleMatched.condition}</div>
+                    {Array.isArray(selectedIssue.ruleMatched.matchedKeywords) &&
+                      selectedIssue.ruleMatched.matchedKeywords.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {selectedIssue.ruleMatched.matchedKeywords.map((kw) => (
+                            <span
+                              key={kw}
+                              className="rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200"
+                            >
+                              {kw}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                   </div>
                 )}
-                <ul className="mt-3 space-y-1.5 text-xs text-slate-300">
+                <ul className="mt-3 space-y-1.5 font-mono text-[11px] text-slate-300">
                   {(selectedIssue.reasoningTrace || []).map((step, i) => (
                     <li key={i} className="flex items-start gap-2">
-                      <span className="font-mono text-teal-400">0{i + 1}.</span>
+                      <span className="text-emerald-400">0{i + 1}.</span>
                       <span>{step}</span>
                     </li>
                   ))}
                 </ul>
               </div>
 
-              {/* Escalation Chain & History */}
-              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+              {/* Visual Escalation Chain Stepper & History */}
+              <div className="rounded-xl border border-white/[0.08] bg-[#080D18]/85 p-4">
                 <p className="text-xs font-bold uppercase tracking-wider text-amber-400">
-                  Authority Escalation Chain &amp; History
+                  Visual Escalation Chain &amp; History
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   {(selectedIssue.escalationChain || []).map((auth, idx) => {
                     const isCurrent = auth === selectedIssue.assignedRole;
+                    const slaBreached = getSlaRemainingInfo(
+                      selectedIssue.slaDeadline,
+                      selectedIssue.status
+                    ).breached;
                     return (
                       <React.Fragment key={auth}>
                         <span
-                          className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${
-                            isCurrent
-                              ? 'border-teal-500 bg-teal-500/20 text-teal-200'
-                              : 'border-slate-800 bg-slate-900 text-slate-400'
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                            isCurrent && slaBreached
+                              ? 'border-rose-500/60 bg-rose-500/20 text-rose-200 shadow-[0_0_12px_-3px_rgba(244,63,94,0.6)]'
+                              : isCurrent
+                              ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
+                              : 'border-white/10 bg-white/[0.03] text-slate-400'
                           }`}
                         >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              isCurrent && slaBreached
+                                ? 'bg-rose-400'
+                                : isCurrent
+                                ? 'bg-emerald-400'
+                                : 'bg-slate-600'
+                            }`}
+                          />
                           {auth}
                         </span>
                         {idx < selectedIssue.escalationChain.length - 1 && (
